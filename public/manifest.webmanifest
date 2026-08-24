@@ -1,0 +1,9 @@
+{
+  "name": "旅行实时记录",
+  "short_name": "旅行记录",
+  "start_url": "/m",
+  "display": "standalone",
+  "background_color": "#f4efe6",
+  "theme_color": "#153f4c",
+  "lang": "zh-CN"
+}

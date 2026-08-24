@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BudgetTable } from '../components/BudgetTable'
 import { DayCard } from '../components/DayCard'
@@ -6,6 +7,8 @@ import { PackingChecklist } from '../components/PackingChecklist'
 import { TripSummary } from '../components/TripSummary'
 import { formatDateRange, formatKm, tripDays } from '../lib/format'
 import { loadTrip } from '../lib/loadTrip'
+import { useActual } from '../lib/loadActual'
+import type { DayView } from '../types/trip'
 
 const sourceNames: Record<string, string> = {
   tr: '土耳其官方旅游', blue: '蓝色清真寺', bosphorus: '博斯普鲁斯', dolma: '多尔玛巴赫切宫',
@@ -15,12 +18,15 @@ const sourceNames: Record<string, string> = {
 export function TripDetail() {
   const { tripId = '' } = useParams()
   const data = loadTrip(tripId)
+  const actual = useActual(tripId)
+  const [view, setView] = useState<DayView>('plan')
   if (!data) return <main className="shell missing-trip"><h1>没有找到这次旅行</h1><Link to="/">返回旅行首页</Link></main>
 
   const { trip, days, places, routes, budget, packing, sources } = data
   const placeMap = new Map(places.map((place) => [place.key, place]))
   const routeMap = new Map(routes.map((route) => [route.key, route]))
   const intercityRoutes = routes.filter((route) => route.intercity)
+  const actualDays = new Map(actual?.days.map((day) => [day.dayNumber, day]) ?? [])
   const rentalNotes = trip.notes?.filter((note) => note.title.startsWith('A｜') || note.title.startsWith('B｜')) ?? []
 
   return <>
@@ -35,9 +41,12 @@ export function TripDetail() {
       <section className="section" id="rental"><div className="section-heading"><div><span className="section-kicker">03</span><h2>租车方案</h2></div><p>租车预算 ¥8,000；油费、路桥和停车另计</p></div><div className="rental-grid">{rentalNotes.map((note, index) => <article key={note.title}><span>{index === 0 ? '推荐 · 两段租车' : '备选 · 单车到底'}</span><h3>{note.title}</h3><p>{note.body.replace(note.title, '').replace(index === 0 ? '推荐 · 两段租车' : '备选 · 单车到底', '').trim()}</p></article>)}</div></section>
       <OverviewMap trip={trip} routes={routes} />
       <section className="section" id="days"><div className="section-heading"><div><span className="section-kicker">05</span><h2>逐日行程</h2></div><p>点击日期展开；地图只在展开后初始化</p></div>
+        <div className="view-switcher" aria-label="行程视图"><button type="button" className={view === 'plan' ? 'active' : ''} onClick={() => setView('plan')}>攻略</button><button type="button" className={view === 'actual' ? 'active' : ''} disabled={!actual} onClick={() => setView('actual')}>实际</button><button type="button" className={view === 'compare' ? 'active' : ''} disabled={!actual} onClick={() => setView('compare')}>对比</button></div>
+        {!actual && <p className="actual-source-note">实际记录接口暂不可用，当前保持纯攻略模式。</p>}
         <div className="chapters">{trip.chapters?.map((chapter) => <section key={chapter.title}><header><h3>{chapter.title}</h3><span>{chapter.range}</span></header><div className="day-list">{chapter.dayNumbers.map((number) => {
           const day = days.find((item) => item.dayNumber === number)
-          return day ? <DayCard key={number} day={day} places={placeMap} routes={routeMap} defaultOpen={number === 1} /> : null
+          const actualDay = actualDays.get(number)
+          return day ? <DayCard key={number} day={actualDay ? { ...day, ...actualDay } : day} places={placeMap} routes={routeMap} view={view} defaultOpen={number === 1} /> : null
         })}</div></section>)}</div>
       </section>
       <section className="section" id="roads"><div className="section-heading"><div><span className="section-kicker">06</span><h2>长途公路表</h2></div><p>只统计 6 条城市间路线</p></div><div className="road-table table-wrap"><table><thead><tr><th>路线</th><th>公里数</th><th>纯导航</th><th>建议预留</th></tr></thead><tbody>{intercityRoutes.map((route) => <tr key={route.key}><td>{route.label}</td><td>{formatKm(route.km)}</td><td>{route.hours}h</td><td>{route.suggestedHours}h</td></tr>)}</tbody><tfoot><tr><td>城市间合计</td><td>{formatKm(intercityRoutes.reduce((sum, route) => sum + route.km, 0))}</td><td colSpan={2}>另留检查站、补给和休息时间</td></tr></tfoot></table></div></section>

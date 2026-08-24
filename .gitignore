@@ -3,3 +3,18 @@ dist/
 .DS_Store
 *.local
 .vite/
+.env
+server/travel.db
+server/travel.db-shm
+server/travel.db-wal
+
+# Python 虚拟环境与缓存（.venv 在仓库根，别进版本库）
+.venv/
+__pycache__/
+*.pyc
+
+# 上传的媒体文件与本地库
+travel-media/
+server/*.db
+server/*.db-wal
+server/*.db-shm

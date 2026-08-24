@@ -1,0 +1,234 @@
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS trips (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  travelers INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('planned', 'traveling', 'completed')),
+  source_updated_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS trip_members (
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member',
+  PRIMARY KEY (trip_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS days (
+  id TEXT PRIMARY KEY,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  day_number INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  city TEXT NOT NULL,
+  title TEXT NOT NULL,
+  UNIQUE (trip_id, day_number),
+  UNIQUE (trip_id, date)
+);
+
+CREATE TABLE IF NOT EXISTS places (
+  id TEXT PRIMARY KEY,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  source_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  latitude REAL,
+  longitude REAL,
+  introduction TEXT,
+  UNIQUE (trip_id, source_key)
+);
+
+CREATE TABLE IF NOT EXISTS planned_events (
+  id TEXT PRIMARY KEY,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  day_id TEXT NOT NULL REFERENCES days(id) ON DELETE CASCADE,
+  sort_order INTEGER NOT NULL,
+  time_text TEXT NOT NULL,
+  content TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS actual_events (
+  id TEXT PRIMARY KEY,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
+  capture_id TEXT REFERENCES captures(id) ON DELETE SET NULL,
+  occurred_at TEXT NOT NULL,
+  time_text TEXT,
+  content TEXT NOT NULL,
+  latitude REAL,
+  longitude REAL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS captures (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL UNIQUE,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('voice', 'photo', 'text', 'expense', 'guide')),
+  occurred_at TEXT NOT NULL,
+  latitude REAL,
+  longitude REAL,
+  location_name TEXT,
+  text_content TEXT,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  sensitive INTEGER NOT NULL DEFAULT 0 CHECK (sensitive IN (0, 1)),
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed')),
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_captures_inbox
+  ON captures(trip_id, occurred_at DESC, kind, status);
+
+CREATE TABLE IF NOT EXISTS media_assets (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL UNIQUE,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
+  capture_id TEXT REFERENCES captures(id) ON DELETE SET NULL,
+  owner_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  source_device TEXT NOT NULL,
+  source_type TEXT NOT NULL CHECK (source_type IN ('phone', 'camera')),
+  original_filename TEXT NOT NULL,
+  original_path TEXT,
+  preview_path TEXT,
+  thumbnail_path TEXT,
+  taken_at TEXT,
+  uploaded_at TEXT,
+  latitude REAL,
+  longitude REAL,
+  location_name TEXT,
+  checksum TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  file_size INTEGER NOT NULL,
+  is_raw INTEGER NOT NULL DEFAULT 0 CHECK (is_raw IN (0, 1)),
+  is_favorite INTEGER NOT NULL DEFAULT 0 CHECK (is_favorite IN (0, 1)),
+  sensitive INTEGER NOT NULL DEFAULT 0 CHECK (sensitive IN (0, 1)),
+  caption TEXT,
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'uploading' CHECK (status IN ('uploading', 'verified', 'failed')),
+  upload_part_size INTEGER NOT NULL,
+  upload_parts_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS voice_transcripts (
+  id TEXT PRIMARY KEY,
+  capture_id TEXT NOT NULL UNIQUE REFERENCES captures(id) ON DELETE CASCADE,
+  raw_media_id TEXT NOT NULL REFERENCES media_assets(id) ON DELETE RESTRICT,
+  raw_text TEXT,
+  edited_text TEXT,
+  provider TEXT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS expenses (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL UNIQUE,
+  capture_id TEXT UNIQUE REFERENCES captures(id) ON DELETE SET NULL,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
+  occurred_at TEXT NOT NULL,
+  title TEXT NOT NULL,
+  category TEXT,
+  place_id TEXT REFERENCES places(id) ON DELETE SET NULL,
+  original_amount REAL NOT NULL,
+  original_currency TEXT NOT NULL,
+  exchange_rate REAL NOT NULL,
+  base_amount_cny REAL NOT NULL,
+  actual_amount_cny REAL,
+  payer_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  split_method TEXT NOT NULL DEFAULT 'equal' CHECK (split_method IN ('equal', 'exact', 'percentage', 'shares')),
+  payment_method TEXT CHECK (payment_method IN ('cash', 'credit_card', 'debit_card', 'mobile_pay')),
+  receipt_media_id TEXT REFERENCES media_assets(id) ON DELETE SET NULL,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed')),
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS expense_splits (
+  id TEXT PRIMARY KEY,
+  expense_id TEXT NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount_cny REAL,
+  percentage REAL,
+  shares REAL,
+  UNIQUE (expense_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS expense_rate_history (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL UNIQUE,
+  expense_id TEXT NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,
+  old_rate REAL NOT NULL,
+  new_rate REAL NOT NULL,
+  old_base_amount_cny REAL NOT NULL,
+  new_base_amount_cny REAL NOT NULL,
+  changed_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS guide_sessions (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL UNIQUE,
+  capture_id TEXT UNIQUE REFERENCES captures(id) ON DELETE SET NULL,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  place_id TEXT REFERENCES places(id) ON DELETE SET NULL,
+  content TEXT,
+  sources_json TEXT NOT NULL DEFAULT '[]',
+  confidence REAL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS journal_entries (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL UNIQUE,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  day_id TEXT REFERENCES days(id) ON DELETE SET NULL,
+  title TEXT,
+  content TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed')),
+  published_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS daily_summaries (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL UNIQUE,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  day_id TEXT NOT NULL REFERENCES days(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS sync_jobs (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'done', 'failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  available_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_error TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
