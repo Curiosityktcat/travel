@@ -2,8 +2,14 @@ PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
   display_name TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  color TEXT,
+  must_change_password INTEGER NOT NULL DEFAULT 1 CHECK (must_change_password IN (0, 1)),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_login_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS trips (
@@ -19,10 +25,15 @@ CREATE TABLE IF NOT EXISTS trips (
 );
 
 CREATE TABLE IF NOT EXISTS trip_members (
+  id TEXT PRIMARY KEY,
   trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  role TEXT NOT NULL DEFAULT 'member',
-  PRIMARY KEY (trip_id, user_id)
+  role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member', 'viewer')),
+  family TEXT CHECK (family IN ('A', 'B') OR family IS NULL),
+  nickname TEXT,
+  color TEXT,
+  joined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (trip_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS days (
@@ -152,7 +163,7 @@ CREATE TABLE IF NOT EXISTS expenses (
   base_amount_cny REAL NOT NULL,
   actual_amount_cny REAL,
   payer_id TEXT REFERENCES users(id) ON DELETE SET NULL,
-  split_method TEXT NOT NULL DEFAULT 'equal' CHECK (split_method IN ('equal', 'exact', 'percentage', 'shares')),
+  split_method TEXT NOT NULL DEFAULT 'equal' CHECK (split_method IN ('equal', 'family', 'exact', 'percentage', 'shares')),
   payment_method TEXT CHECK (payment_method IN ('cash', 'credit_card', 'debit_card', 'mobile_pay')),
   receipt_media_id TEXT REFERENCES media_assets(id) ON DELETE SET NULL,
   note TEXT,

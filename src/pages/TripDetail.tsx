@@ -6,7 +6,8 @@ import { OverviewMap } from '../components/OverviewMap'
 import { PackingChecklist } from '../components/PackingChecklist'
 import { TripSummary } from '../components/TripSummary'
 import { formatDateRange, formatKm, tripDays } from '../lib/format'
-import { loadTrip } from '../lib/loadTrip'
+import { useTrip } from '../lib/loadTrip'
+import { useAuth } from '../lib/auth'
 import { useActual } from '../lib/loadActual'
 import type { DayView } from '../types/trip'
 
@@ -17,9 +18,11 @@ const sourceNames: Record<string, string> = {
 
 export function TripDetail() {
   const { tripId = '' } = useParams()
-  const data = loadTrip(tripId)
+  const { data, loading } = useTrip(tripId)
+  const { user } = useAuth()
   const actual = useActual(tripId)
   const [view, setView] = useState<DayView>('plan')
+  if (loading) return <main className="shell missing-trip"><p>正在加载行程…</p></main>
   if (!data) return <main className="shell missing-trip"><h1>没有找到这次旅行</h1><Link to="/">返回旅行首页</Link></main>
 
   const { trip, days, places, routes, budget, packing, sources } = data
@@ -31,7 +34,7 @@ export function TripDetail() {
 
   return <>
     <header className="detail-hero"><div className="shell">
-      <nav className="detail-nav"><Link to="/">← 全部旅行</Link><div><a href="#summary">总结</a><a href="#budget">预算</a><a href="#rental">租车</a><a href="#route-map">地图</a><a href="#days">行程</a><a href="#packing">物资</a></div></nav>
+      <nav className="detail-nav"><Link to="/">← 全部旅行</Link><div>{user?.memberships.find((item) => item.tripId === tripId)?.role === 'owner' && <Link to={`/trip/${tripId}/members`}>成员</Link>}<a href="#summary">总结</a><a href="#budget">预算</a><a href="#rental">租车</a><a href="#route-map">地图</a><a href="#days">行程</a><a href="#packing">物资</a></div></nav>
       <div className="detail-title"><div><p className="eyebrow">{formatDateRange(trip.startDate, trip.endDate)} · {trip.travelers} 人</p><h1>{trip.title}</h1><p>{trip.summary}</p></div><aside><small>路线</small><strong>{trip.routeSummary}</strong></aside></div>
       <div className="hero-metrics"><div><small>旅行天数</small><b>{tripDays(trip.startDate, trip.endDate)} 天 / {tripDays(trip.startDate, trip.endDate) - 1} 晚</b></div><div><small>国家</small><b>{trip.countries.join(' · ')}</b></div><div><small>公路里程</small><b>约 {formatKm(trip.roadEstimateKm ?? intercityRoutes.reduce((sum, route) => sum + route.km, 0))}</b></div><div><small>旅行状态</small><b>计划中</b></div></div>
     </div></header>

@@ -114,8 +114,8 @@ def cleanup_parts(upload_id: str) -> None:
         shutil.rmtree(directory)
 
 
-def signed_url(rel_path: str, filename: str = "", inline: bool = False, expires: int | None = None) -> str:
-    """本地模式也只签业务下载地址，绝不暴露磁盘目录。"""
+def signed_url(rel_path: str, user_id: str, filename: str = "", inline: bool = False, expires: int | None = None) -> str:
+    """把访问者写入签名，防止成员把仍有效的媒体链接转给另一账号。"""
     secret = os.environ.get("TRAVEL_SIGNING_SECRET", "")
     if not secret:
         return ""
@@ -123,12 +123,12 @@ def signed_url(rel_path: str, filename: str = "", inline: bool = False, expires:
     deadline = int(time.time()) + duration
     safe_path = _safe_relative(rel_path)
     disposition = "inline" if inline else "attachment"
-    payload = f"{safe_path}\n{deadline}\n{disposition}\n{filename}"
+    payload = f"{safe_path}\n{deadline}\n{disposition}\n{filename}\n{user_id}"
     signature = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
-    return f"/api/media?path={quote(safe_path)}&expires={deadline}&disposition={disposition}&filename={quote(filename)}&signature={signature}"
+    return f"/api/media?path={quote(safe_path)}&expires={deadline}&disposition={disposition}&filename={quote(filename)}&user_id={quote(user_id)}&signature={signature}"
 
 
-def verify_signature(rel_path: str, expires: int, disposition: str, filename: str, signature: str) -> bool:
+def verify_signature(rel_path: str, expires: int, disposition: str, filename: str, user_id: str, signature: str) -> bool:
     secret = os.environ.get("TRAVEL_SIGNING_SECRET", "")
     if not secret or expires < int(time.time()):
         return False
@@ -136,6 +136,6 @@ def verify_signature(rel_path: str, expires: int, disposition: str, filename: st
         safe_path = _safe_relative(rel_path)
     except ValueError:
         return False
-    payload = f"{safe_path}\n{expires}\n{disposition}\n{filename}"
+    payload = f"{safe_path}\n{expires}\n{disposition}\n{filename}\n{user_id}"
     expected = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected, signature)

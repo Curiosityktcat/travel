@@ -7,10 +7,13 @@ import math
 import os
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
-from flask import Flask, jsonify, request, send_file
+import requests as http_requests
+from flask import Flask, Response, g, jsonify, redirect, request, send_file, send_from_directory, session
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import storage
 from .db import connect
@@ -21,8 +24,13 @@ from .worker import start_worker
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 SAFE_SEGMENT_PATTERN = re.compile(r"[^0-9A-Za-z._\-\u4e00-\u9fff]+")
 CAPTURE_KINDS = {"voice", "photo", "text", "expense", "guide"}
-SPLIT_METHODS = {"equal", "exact", "percentage", "shares"}
+SPLIT_METHODS = {"equal", "family", "exact", "percentage", "shares"}
 PAYMENT_METHODS = {"cash", "credit_card", "debit_card", "mobile_pay"}
+ROOT = Path(__file__).resolve().parents[1]
+DIST_DIR = ROOT / "dist"
+PUBLIC_DIR = ROOT / "public"
+DATA_DIR = ROOT / "src" / "data"
+CAPTCHA_URL = os.environ.get("CAPTCHA_URL", "http://127.0.0.1:3060")
 
 
 def now_iso() -> str:
@@ -56,10 +64,10 @@ def ensure_trip(connection, trip_id: str):
     return connection.execute("SELECT id FROM trips WHERE id = ?", (trip_id,)).fetchone()
 
 
-def media_payload(row) -> dict:
+def media_payload(row, user_id: str) -> dict:
     signed = ""
     if row["status"] == "verified" and row["original_path"]:
-        signed = storage.signed_url(row["original_path"], row["original_filename"], inline=True)
+        signed = storage.signed_url(row["original_path"], user_id, row["original_filename"], inline=True)
     return {
         "id": row["id"],
         "clientId": row["client_id"],
@@ -74,7 +82,7 @@ def media_payload(row) -> dict:
     }
 
 
-def capture_payload(connection, row) -> dict:
+def capture_payload(connection, row, user_id: str) -> dict:
     media_rows = connection.execute("SELECT * FROM media_assets WHERE capture_id = ? ORDER BY created_at", (row["id"],)).fetchall()
     return {
         "id": row["id"],
@@ -89,17 +97,198 @@ def capture_payload(connection, row) -> dict:
         "text": row["text_content"],
         "sensitive": bool(row["sensitive"]),
         "status": row["status"],
-        "media": [media_payload(media) for media in media_rows],
+        "media": [media_payload(media, user_id) for media in media_rows],
     }
 
 
+def current_user_id() -> str:
+    return str(session.get("user_id") or "")
+
+
+def membership(connection, trip_id: str):
+    return connection.execute(
+        "SELECT role, family, nickname, color FROM trip_members WHERE trip_id = ? AND user_id = ?",
+        (trip_id, current_user_id()),
+    ).fetchone()
+
+
+def can_write(role: str) -> bool:
+    return role in {"owner", "member"}
+
+
+def read_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def captcha_ok(token: str) -> bool:
+    if os.environ.get("TRAVEL_CAPTCHA_ON", "1") == "0":
+        return True
+    if not token:
+        return False
+    try:
+        response = http_requests.post(
+            f"{CAPTCHA_URL}/verify_token",
+            json={"token": token, "action": "travel_login"},
+            timeout=6,
+        )
+        return response.status_code == 200 and bool(response.json().get("ok"))
+    except (http_requests.RequestException, ValueError):
+        # 验证服务异常时保持关闭，不能因为依赖不可用而绕过公网入口。
+        return False
+
+
 def create_app() -> Flask:
-    app = Flask(__name__)
+    secret_key = os.environ.get("SECRET_KEY")
+    if not secret_key:
+        raise RuntimeError("缺少环境变量 SECRET_KEY，拒绝以不稳定会话密钥启动")
+    app = Flask(__name__, static_folder=None)
+    app.secret_key = secret_key
+    app.config.update(
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        # 生产走 cloudflared 是 https，Secure 必须开；
+        # 只有本机裸 HTTP 的自动化验收才用 TRAVEL_COOKIE_SECURE=0 临时关掉。
+        SESSION_COOKIE_SECURE=os.environ.get("TRAVEL_COOKIE_SECURE", "1") == "1",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+    )
     # 单个分片限制在 8MB，弱网失败只重传小片，也避开反代的大请求限制。
     app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("TRAVEL_MAX_PART_BYTES", str(8 * 1024 * 1024)))
     init_database()
     if os.environ.get("TRAVEL_DISABLE_WORKER") != "1":
         start_worker()
+
+    @app.before_request
+    def authentication_gate():
+        path = request.path
+        public_exact = {"/login", "/api/auth/login", "/api/auth/logout", "/manifest.webmanifest", "/sw.js", "/favicon.ico"}
+        if path in public_exact or path.startswith(("/captcha/", "/assets/", "/icons/")):
+            return None
+        user_id = current_user_id()
+        if not user_id:
+            if path.startswith("/api/"):
+                return error("请先登录", 401)
+            return redirect(f"/login?next={quote(request.full_path.rstrip('?'))}")
+
+        with connect() as connection:
+            user = connection.execute(
+                "SELECT id, must_change_password, status FROM users WHERE id = ?", (user_id,),
+            ).fetchone()
+        if not user or user["status"] != "active":
+            session.clear()
+            return error("账号不可用", 401) if path.startswith("/api/") else redirect("/login")
+        g.user_id = user_id
+        g.must_change_password = bool(user["must_change_password"])
+        change_paths = {"/change-password", "/api/auth/change-password", "/api/auth/me", "/api/auth/logout"}
+        if g.must_change_password and path not in change_paths and not path.startswith(("/assets/", "/icons/")):
+            if path.startswith("/api/"):
+                return jsonify({"error": "请先修改初始密码", "must_change_password": True}), 403
+            return redirect("/change-password")
+
+        match = re.match(r"^/api/trips/([^/]+)(?:/|$)", path)
+        if match:
+            trip_id = match.group(1)
+            with connect() as connection:
+                member = membership(connection, trip_id)
+            if not member:
+                return error("旅行不存在", 404)
+            g.trip_membership = dict(member)
+            if request.method not in {"GET", "HEAD", "OPTIONS"} and not can_write(member["role"]):
+                return error("只读成员不能修改旅行", 403)
+        return None
+
+    @app.route("/captcha/<path:sub>", methods=["GET", "POST"])
+    def captcha_proxy(sub: str):
+        url = f"{CAPTCHA_URL}/captcha/{sub}"
+        try:
+            if request.method == "GET":
+                upstream = http_requests.get(url, params=request.args, timeout=10)
+            else:
+                headers = {"Content-Type": request.content_type} if request.content_type else {}
+                upstream = http_requests.post(url, params=request.args, data=request.get_data(), headers=headers, timeout=10)
+        except http_requests.RequestException:
+            return error("安全验证服务暂不可用", 502)
+        return Response(upstream.content, status=upstream.status_code, content_type=upstream.headers.get("Content-Type"))
+
+    @app.post("/api/auth/login")
+    def login():
+        body = json_body()
+        if not captcha_ok(str(body.get("captcha_token") or body.get("captchaToken") or "")):
+            return jsonify({"error": "请完成安全验证", "need_captcha": True}), 400
+        email = str(body.get("email") or "").strip().lower()
+        password = str(body.get("password") or "")
+        with connect() as connection:
+            user = connection.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+            if not user or user["status"] != "active" or not user["password_hash"] or not check_password_hash(user["password_hash"], password):
+                return error("邮箱或密码错误", 401)
+            connection.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now_iso(), user["id"]))
+        session.clear()
+        session.permanent = True
+        session["user_id"] = user["id"]
+        return jsonify({"ok": True, "must_change_password": bool(user["must_change_password"])})
+
+    @app.post("/api/auth/logout")
+    def logout():
+        session.clear()
+        return jsonify({"ok": True})
+
+    @app.get("/api/auth/me")
+    def me():
+        with connect() as connection:
+            user = connection.execute(
+                "SELECT id, email, display_name, color, must_change_password FROM users WHERE id = ?",
+                (current_user_id(),),
+            ).fetchone()
+            memberships = connection.execute(
+                "SELECT trip_id, role, family, nickname, color FROM trip_members WHERE user_id = ? ORDER BY joined_at",
+                (current_user_id(),),
+            ).fetchall()
+        return jsonify({
+            "user": {
+                "id": user["id"], "email": user["email"], "displayName": user["display_name"],
+                "color": user["color"], "mustChangePassword": bool(user["must_change_password"]),
+                "memberships": [{
+                    "tripId": row["trip_id"], "role": row["role"], "family": row["family"],
+                    "nickname": row["nickname"], "color": row["color"],
+                } for row in memberships],
+            }
+        })
+
+    @app.post("/api/auth/change-password")
+    def change_password():
+        body = json_body()
+        current_password = str(body.get("current_password") or body.get("currentPassword") or "")
+        new_password = str(body.get("new_password") or body.get("newPassword") or "")
+        if len(new_password) < 10:
+            return error("新密码至少 10 位")
+        with connect() as connection:
+            user = connection.execute("SELECT password_hash FROM users WHERE id = ?", (current_user_id(),)).fetchone()
+            if not user or not check_password_hash(user["password_hash"], current_password):
+                return error("当前密码错误", 401)
+            if check_password_hash(user["password_hash"], new_password):
+                return error("新密码不能与当前密码相同")
+            connection.execute(
+                "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?",
+                (generate_password_hash(new_password), current_user_id()),
+            )
+        g.must_change_password = False
+        return jsonify({"ok": True})
+
+    @app.get("/api/trips")
+    def trips_index():
+        items = read_json(DATA_DIR / "trips.json")
+        with connect() as connection:
+            allowed = {row["trip_id"] for row in connection.execute(
+                "SELECT trip_id FROM trip_members WHERE user_id = ?", (current_user_id(),),
+            )}
+        return jsonify({"items": [item for item in items if item.get("id") in allowed]})
+
+    @app.get("/api/trips/<trip_id>/plan")
+    def trip_plan(trip_id: str):
+        trip_dir = DATA_DIR / "trips" / safe_segment(trip_id, "invalid")
+        files = {name: trip_dir / f"{name}.json" for name in ("trip", "days", "places", "routes", "budget", "packing", "sources")}
+        if not all(path.is_file() for path in files.values()):
+            return error("旅行不存在", 404)
+        return jsonify({name: read_json(path) for name, path in files.items()})
 
     @app.get("/api/health")
     def health():
@@ -137,9 +326,16 @@ def create_app() -> Flask:
         upload_id = new_id("media")
         rel_path = f"trips/{safe_segment(trip_id, 'trip')}/{date}/{person}/{device}/{safe_segment(original_filename, 'upload.bin')}"
         with connect() as connection:
+            member = membership(connection, trip_id)
+            if not member:
+                return error("旅行不存在", 404)
+            if not can_write(member["role"]):
+                return error("只读成员不能上传媒体", 403)
             existing = connection.execute("SELECT * FROM media_assets WHERE client_id = ?", (client_id,)).fetchone()
             if existing:
-                return jsonify(media_payload(existing))
+                if existing["trip_id"] != trip_id:
+                    return error("clientId 已被其他旅行使用", 409)
+                return jsonify(media_payload(existing, current_user_id()))
             if not ensure_trip(connection, trip_id):
                 return error("旅行不存在", 404)
             day = find_day(connection, trip_id, occurred_at)
@@ -158,7 +354,7 @@ def create_app() -> Flask:
                 ),
             )
             row = connection.execute("SELECT * FROM media_assets WHERE id = ?", (upload_id,)).fetchone()
-            return jsonify(media_payload(row)), 201
+            return jsonify(media_payload(row, current_user_id())), 201
 
     @app.put("/api/uploads/<upload_id>/part/<int:part_number>")
     def upload_part(upload_id: str, part_number: int):
@@ -166,8 +362,13 @@ def create_app() -> Flask:
             row = connection.execute("SELECT * FROM media_assets WHERE id = ?", (upload_id,)).fetchone()
             if not row:
                 return error("上传任务不存在", 404)
+            member = membership(connection, row["trip_id"])
+            if not member:
+                return error("上传任务不存在", 404)
+            if not can_write(member["role"]):
+                return error("只读成员不能上传媒体", 403)
             if row["status"] == "verified":
-                return jsonify(media_payload(row))
+                return jsonify(media_payload(row, current_user_id()))
             part_count = max(1, math.ceil(row["file_size"] / row["upload_part_size"]))
             if part_number >= part_count:
                 return error("分片编号越界")
@@ -191,8 +392,13 @@ def create_app() -> Flask:
             row = connection.execute("SELECT * FROM media_assets WHERE id = ?", (upload_id,)).fetchone()
             if not row:
                 return error("上传任务不存在", 404)
+            member = membership(connection, row["trip_id"])
+            if not member:
+                return error("上传任务不存在", 404)
+            if not can_write(member["role"]):
+                return error("只读成员不能上传媒体", 403)
             if row["status"] == "verified":
-                return jsonify(media_payload(row))
+                return jsonify(media_payload(row, current_user_id()))
             part_count = max(1, math.ceil(row["file_size"] / row["upload_part_size"]))
             received = set(json.loads(row["upload_parts_json"]))
             missing = sorted(set(range(part_count)) - received)
@@ -218,7 +424,7 @@ def create_app() -> Flask:
             )
             storage.cleanup_parts(upload_id)
             verified = connection.execute("SELECT * FROM media_assets WHERE id = ?", (upload_id,)).fetchone()
-            return jsonify(media_payload(verified))
+            return jsonify(media_payload(verified, current_user_id()))
 
     @app.post("/api/trips/<trip_id>/captures")
     def create_capture(trip_id: str):
@@ -247,18 +453,20 @@ def create_app() -> Flask:
         with connect() as connection:
             existing = connection.execute("SELECT * FROM captures WHERE client_id = ?", (client_id,)).fetchone()
             if existing:
-                return jsonify(capture_payload(connection, existing))
+                if existing["trip_id"] != trip_id:
+                    return error("clientId 已被其他旅行使用", 409)
+                return jsonify(capture_payload(connection, existing, current_user_id()))
             if not ensure_trip(connection, trip_id):
                 return error("旅行不存在", 404)
             day = find_day(connection, trip_id, occurred_at)
             metadata = body.get("metadata") if isinstance(body.get("metadata"), dict) else {}
             connection.execute(
                 """INSERT INTO captures(id, client_id, trip_id, day_id, kind, occurred_at, latitude,
-                     longitude, location_name, text_content, metadata_json, sensitive, status)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')""",
+                     longitude, location_name, text_content, metadata_json, sensitive, status, created_by)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)""",
                 (capture_id, client_id, trip_id, day["id"] if day else None, kind, occurred_at,
                  body.get("latitude"), body.get("longitude"), body.get("locationName"), body.get("text"),
-                 json.dumps(metadata, ensure_ascii=False), int(bool(body.get("sensitive")))),
+                 json.dumps(metadata, ensure_ascii=False), int(bool(body.get("sensitive"))), current_user_id()),
             )
             media_ids = body.get("mediaIds") if isinstance(body.get("mediaIds"), list) else []
             for media_id in media_ids:
@@ -279,7 +487,7 @@ def create_app() -> Flask:
                      split_method, payment_method, expense.get("note")),
                 )
             row = connection.execute("SELECT * FROM captures WHERE id = ?", (capture_id,)).fetchone()
-            return jsonify(capture_payload(connection, row)), 201
+            return jsonify(capture_payload(connection, row, current_user_id())), 201
 
     @app.patch("/api/expenses/<expense_id>")
     def update_expense(expense_id: str):
@@ -288,13 +496,27 @@ def create_app() -> Flask:
         if not client_id:
             return error("修改开销必须提供 clientId 幂等键")
         with connect() as connection:
-            existing_change = connection.execute("SELECT expense_id FROM expense_rate_history WHERE client_id = ?", (client_id,)).fetchone()
+            existing_change = connection.execute(
+                """SELECT erh.expense_id, e.trip_id FROM expense_rate_history erh
+                   JOIN expenses e ON e.id = erh.expense_id WHERE erh.client_id = ?""",
+                (client_id,),
+            ).fetchone()
             if existing_change:
+                existing_member = membership(connection, existing_change["trip_id"])
+                if not existing_member:
+                    return error("开销不存在", 404)
+                if not can_write(existing_member["role"]):
+                    return error("只读成员不能修改开销", 403)
                 row = connection.execute("SELECT * FROM expenses WHERE id = ?", (existing_change["expense_id"],)).fetchone()
                 return jsonify(dict(row))
             row = connection.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
             if not row:
                 return error("开销不存在", 404)
+            member = membership(connection, row["trip_id"])
+            if not member:
+                return error("开销不存在", 404)
+            if not can_write(member["role"]):
+                return error("只读成员不能修改开销", 403)
             if "exchangeRate" in body:
                 try:
                     new_rate = float(body["exchangeRate"])
@@ -308,7 +530,7 @@ def create_app() -> Flask:
                          old_base_amount_cny, new_base_amount_cny, changed_by)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                     (new_id("rate"), client_id, expense_id, row["exchange_rate"], new_rate,
-                     row["base_amount_cny"], new_base, body.get("changedBy")),
+                     row["base_amount_cny"], new_base, current_user_id()),
                 )
                 connection.execute(
                     "UPDATE expenses SET exchange_rate = ?, base_amount_cny = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -344,7 +566,7 @@ def create_app() -> Flask:
                 f"SELECT * FROM captures WHERE {' AND '.join(clauses)} ORDER BY occurred_at DESC LIMIT 200",
                 values,
             ).fetchall()
-            return jsonify({"items": [capture_payload(connection, row) for row in rows]})
+            return jsonify({"items": [capture_payload(connection, row, current_user_id()) for row in rows]})
 
     @app.post("/api/trips/<trip_id>/expenses")
     def create_expense(trip_id: str):
@@ -365,6 +587,8 @@ def create_app() -> Flask:
         with connect() as connection:
             existing = connection.execute("SELECT * FROM expenses WHERE client_id = ?", (client_id,)).fetchone()
             if existing:
+                if existing["trip_id"] != trip_id:
+                    return error("clientId 已被其他旅行使用", 409)
                 return jsonify(dict(existing))
             if not ensure_trip(connection, trip_id):
                 return error("旅行不存在", 404)
@@ -388,7 +612,7 @@ def create_app() -> Flask:
                  str(body.get("title") or "未命名开销"), body.get("category"), amount,
                  str(body["originalCurrency"]).upper(), rate, round(amount * rate, 2), body.get("payerId"),
                  split_method, payment_method,
-                 body.get("receiptMediaId"), body.get("note"), body.get("createdBy")),
+                 body.get("receiptMediaId"), body.get("note"), current_user_id()),
             )
             created = connection.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,)).fetchone()
             return jsonify(dict(created)), 201
@@ -427,22 +651,131 @@ def create_app() -> Flask:
                     })
             return jsonify({"tripId": trip_id, "days": result})
 
+    @app.delete("/api/trips/<trip_id>")
+    def delete_trip(trip_id: str):
+        if g.trip_membership["role"] != "owner":
+            return error("仅旅行所有者可删除旅行", 403)
+        with connect() as connection:
+            deleted = connection.execute("DELETE FROM trips WHERE id = ?", (trip_id,)).rowcount
+        if not deleted:
+            return error("旅行不存在", 404)
+        # 攻略 JSON 是唯一数据源的镜像，删除业务记录时绝不连带擦除源文件。
+        return jsonify({"ok": True})
+
     @app.get("/api/media")
     def media_download():
         rel_path = request.args.get("path", "")
         filename = request.args.get("filename", "")
         disposition = request.args.get("disposition", "attachment")
         signature = request.args.get("signature", "")
+        signed_user_id = request.args.get("user_id", "")
         try:
             expires = int(request.args.get("expires", "0"))
         except ValueError:
             return error("签名参数不合法", 403)
-        if disposition not in ("inline", "attachment") or not storage.verify_signature(rel_path, expires, disposition, filename, signature):
+        if signed_user_id != current_user_id() or disposition not in ("inline", "attachment") or not storage.verify_signature(
+            rel_path, expires, disposition, filename, signed_user_id, signature,
+        ):
             return error("媒体链接无效或已过期", 403)
         location, value = storage.resolve(rel_path)
         if location != "local" or not value:
             return error("媒体不存在", 404)
+        with connect() as connection:
+            asset = connection.execute("SELECT trip_id FROM media_assets WHERE original_path = ?", (rel_path,)).fetchone()
+            if not asset or not membership(connection, asset["trip_id"]):
+                return error("媒体不存在", 404)
         return send_file(value, as_attachment=disposition == "attachment", download_name=filename or None)
+
+    @app.get("/api/trips/<trip_id>/members")
+    def list_members(trip_id: str):
+        if g.trip_membership["role"] != "owner":
+            return error("仅旅行所有者可管理成员", 403)
+        with connect() as connection:
+            rows = connection.execute(
+                """SELECT tm.id, tm.user_id, u.email, u.display_name, tm.role, tm.family,
+                          tm.nickname, COALESCE(tm.color, u.color) AS color, tm.joined_at
+                   FROM trip_members tm JOIN users u ON u.id = tm.user_id
+                   WHERE tm.trip_id = ? ORDER BY tm.joined_at, tm.id""",
+                (trip_id,),
+            ).fetchall()
+        return jsonify({"items": [dict(row) for row in rows]})
+
+    @app.patch("/api/trips/<trip_id>/members/<user_id>")
+    def update_member(trip_id: str, user_id: str):
+        if g.trip_membership["role"] != "owner":
+            return error("仅旅行所有者可管理成员", 403)
+        body = json_body()
+        updates: dict[str, object] = {}
+        if "role" in body:
+            if body["role"] not in {"owner", "member", "viewer"}:
+                return error("role 不合法")
+            updates["role"] = body["role"]
+        if "family" in body:
+            if body["family"] not in {"A", "B", None}:
+                return error("family 不合法")
+            updates["family"] = body["family"]
+        for key in ("nickname", "color"):
+            if key in body:
+                value = str(body[key] or "").strip()
+                if len(value) > 80:
+                    return error(f"{key} 过长")
+                updates[key] = value or None
+        if not updates:
+            return error("没有可修改字段")
+        with connect() as connection:
+            target = connection.execute(
+                "SELECT role FROM trip_members WHERE trip_id = ? AND user_id = ?", (trip_id, user_id),
+            ).fetchone()
+            if not target:
+                return error("成员不存在", 404)
+            if target["role"] == "owner" and updates.get("role") not in (None, "owner"):
+                owner_count = connection.execute(
+                    "SELECT COUNT(*) FROM trip_members WHERE trip_id = ? AND role = 'owner'", (trip_id,),
+                ).fetchone()[0]
+                if owner_count <= 1:
+                    return error("旅行必须至少保留一名所有者", 409)
+            assignments = ", ".join(f"{key} = ?" for key in updates)
+            connection.execute(
+                f"UPDATE trip_members SET {assignments} WHERE trip_id = ? AND user_id = ?",
+                (*updates.values(), trip_id, user_id),
+            )
+        return jsonify({"ok": True})
+
+    @app.get("/assets/<path:filename>")
+    def assets(filename: str):
+        return send_from_directory(DIST_DIR / "assets", filename)
+
+    @app.get("/manifest.webmanifest")
+    @app.get("/sw.js")
+    def public_file():
+        filename = request.path.lstrip("/")
+        directory = DIST_DIR if (DIST_DIR / filename).is_file() else PUBLIC_DIR
+        return send_from_directory(directory, filename)
+
+    @app.get("/icons/<path:filename>")
+    def icons(filename: str):
+        directory = DIST_DIR / "icons" if (DIST_DIR / "icons" / filename).is_file() else PUBLIC_DIR / "icons"
+        return send_from_directory(directory, filename)
+
+    @app.get("/")
+    @app.get("/login")
+    @app.get("/change-password")
+    @app.get("/trip/<path:subpath>")
+    @app.get("/m")
+    @app.get("/m/<path:subpath>")
+    def spa(subpath: str = ""):
+        index = DIST_DIR / "index.html"
+        if not index.is_file():
+            return error("前端尚未构建", 503)
+        response = send_file(index)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.get("/<path:subpath>")
+    def spa_fallback(subpath: str):
+        if subpath.startswith("api/"):
+            return error("接口不存在", 404)
+        return spa(subpath)
 
     return app
 

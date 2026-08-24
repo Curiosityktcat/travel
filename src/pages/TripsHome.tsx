@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
 import { TripCard } from '../components/TripCard'
-import { listTrips } from '../lib/loadTrip'
+import { useTrips } from '../lib/loadTrip'
+import { useAuth } from '../lib/auth'
 import type { TripStatus } from '../types/trip'
 
 export function TripsHome() {
-  const trips = listTrips()
+  const { data: trips = [], loading } = useTrips()
+  const { user, logout } = useAuth()
   const [year, setYear] = useState('all')
   const [country, setCountry] = useState('all')
   const [status, setStatus] = useState<'all' | TripStatus>('all')
@@ -20,7 +22,7 @@ export function TripsHome() {
   }), [country, query, status, trips, year])
 
   return <>
-    <header className="home-hero"><div className="shell">
+    <header className="home-hero"><div className="shell"><div className="account-bar"><span>{user?.displayName}</span><button type="button" onClick={() => void logout().then(() => { window.location.href = '/login' })}>退出登录</button></div>
       <p className="eyebrow">TRAVEL ARCHIVE</p><h1>旅行攻略与游记</h1><p>把每一次出发，整理成可复用的路线与记录。</p>
     </div></header>
     <main className="shell home-main">
@@ -32,7 +34,8 @@ export function TripsHome() {
         <label className="search-label">城市 / 景点<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="输入城市或景点" /></label>
       </div>
       <div className="trip-list">{visible.map((trip) => <TripCard key={trip.id} trip={trip} />)}</div>
-      {visible.length === 0 && <div className="empty-state"><h2>暂无旅行</h2><p>当前没有符合筛选条件、且数据完整的旅行。</p></div>}
+      {!loading && visible.length === 0 && <div className="empty-state"><h2>暂无旅行</h2><p>当前没有符合筛选条件、且你有权查看的旅行。</p></div>}
+      {loading && <div className="empty-state"><p>正在加载旅行列表…</p></div>}
     </main>
   </>
 }

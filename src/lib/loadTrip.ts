@@ -1,39 +1,44 @@
-import tripIndexData from '../data/trips.json'
-import type { LoadedTrip, Trip, TripIndexItem } from '../types/trip'
+import { useEffect, useState } from 'react'
+import type { LoadedTrip, TripIndexItem } from '../types/trip'
 
-type JsonModule = Record<string, unknown>
-
-const tripFiles = import.meta.glob('../data/trips/*/trip.json', { eager: true, import: 'default' }) as JsonModule
-const dayFiles = import.meta.glob('../data/trips/*/days.json', { eager: true, import: 'default' }) as JsonModule
-const placeFiles = import.meta.glob('../data/trips/*/places.json', { eager: true, import: 'default' }) as JsonModule
-const routeFiles = import.meta.glob('../data/trips/*/routes.json', { eager: true, import: 'default' }) as JsonModule
-const budgetFiles = import.meta.glob('../data/trips/*/budget.json', { eager: true, import: 'default' }) as JsonModule
-const packingFiles = import.meta.glob('../data/trips/*/packing.json', { eager: true, import: 'default' }) as JsonModule
-const sourceFiles = import.meta.glob('../data/trips/*/sources.json', { eager: true, import: 'default' }) as JsonModule
-
-function pick(files: JsonModule, id: string, file: string): unknown {
-  return files[`../data/trips/${id}/${file}.json`]
+interface LoadState<T> {
+  data?: T
+  loading: boolean
 }
 
-export function loadTrip(id: string): LoadedTrip | undefined {
-  const parts = {
-    trip: pick(tripFiles, id, 'trip'),
-    days: pick(dayFiles, id, 'days'),
-    places: pick(placeFiles, id, 'places'),
-    routes: pick(routeFiles, id, 'routes'),
-    budget: pick(budgetFiles, id, 'budget'),
-    packing: pick(packingFiles, id, 'packing'),
-    sources: pick(sourceFiles, id, 'sources'),
+async function fetchJson<T>(url: string, signal: AbortSignal): Promise<T | undefined> {
+  try {
+    const response = await fetch(url, { signal, credentials: 'same-origin' })
+    if (!response.ok) return undefined
+    return await response.json() as T
+  } catch (error) {
+    // 弱网和主动切页都会中断请求；页面用空状态承接，不把正常离线误报成程序崩溃。
+    if (error instanceof DOMException && error.name === 'AbortError') return undefined
+    return undefined
   }
-  // 缺任何一块都不拼出半残旅行，首页会自然回到“暂无旅行”。
-  if (Object.values(parts).some((part) => part === undefined)) return undefined
-  return parts as unknown as LoadedTrip
 }
 
-export function listTrips(): TripIndexItem[] {
-  return (tripIndexData as unknown as TripIndexItem[]).filter((item) => loadTrip(item.id))
+export function useTrips(): LoadState<TripIndexItem[]> {
+  const [state, setState] = useState<LoadState<TripIndexItem[]>>({ loading: true })
+  useEffect(() => {
+    const controller = new AbortController()
+    void fetchJson<{ items: TripIndexItem[] }>('/api/trips', controller.signal).then((value) => {
+      if (!controller.signal.aborted) setState({ data: value?.items, loading: false })
+    })
+    return () => controller.abort()
+  }, [])
+  return state
 }
 
-export function hasTrip(id: string): boolean {
-  return Boolean(pick(tripFiles, id, 'trip') as Trip | undefined)
+export function useTrip(id: string): LoadState<LoadedTrip> {
+  const [state, setState] = useState<LoadState<LoadedTrip>>({ loading: true })
+  useEffect(() => {
+    const controller = new AbortController()
+    setState({ loading: true })
+    void fetchJson<LoadedTrip>(`/api/trips/${encodeURIComponent(id)}/plan`, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setState({ data: value, loading: false })
+    })
+    return () => controller.abort()
+  }, [id])
+  return state
 }
