@@ -1,0 +1,49 @@
+import { Link, useParams } from 'react-router-dom'
+import { BudgetTable } from '../components/BudgetTable'
+import { DayCard } from '../components/DayCard'
+import { OverviewMap } from '../components/OverviewMap'
+import { PackingChecklist } from '../components/PackingChecklist'
+import { TripSummary } from '../components/TripSummary'
+import { formatDateRange, formatKm, tripDays } from '../lib/format'
+import { loadTrip } from '../lib/loadTrip'
+
+const sourceNames: Record<string, string> = {
+  tr: '土耳其官方旅游', blue: '蓝色清真寺', bosphorus: '博斯普鲁斯', dolma: '多尔玛巴赫切宫',
+  egy: '埃及文物部门', thebes: '古底比斯', siwa: '锡瓦绿洲', gem: '大埃及博物馆',
+}
+
+export function TripDetail() {
+  const { tripId = '' } = useParams()
+  const data = loadTrip(tripId)
+  if (!data) return <main className="shell missing-trip"><h1>没有找到这次旅行</h1><Link to="/">返回旅行首页</Link></main>
+
+  const { trip, days, places, routes, budget, packing, sources } = data
+  const placeMap = new Map(places.map((place) => [place.key, place]))
+  const routeMap = new Map(routes.map((route) => [route.key, route]))
+  const intercityRoutes = routes.filter((route) => route.intercity)
+  const rentalNotes = trip.notes?.filter((note) => note.title.startsWith('A｜') || note.title.startsWith('B｜')) ?? []
+
+  return <>
+    <header className="detail-hero"><div className="shell">
+      <nav className="detail-nav"><Link to="/">← 全部旅行</Link><div><a href="#summary">总结</a><a href="#budget">预算</a><a href="#rental">租车</a><a href="#route-map">地图</a><a href="#days">行程</a><a href="#packing">物资</a></div></nav>
+      <div className="detail-title"><div><p className="eyebrow">{formatDateRange(trip.startDate, trip.endDate)} · {trip.travelers} 人</p><h1>{trip.title}</h1><p>{trip.summary}</p></div><aside><small>路线</small><strong>{trip.routeSummary}</strong></aside></div>
+      <div className="hero-metrics"><div><small>旅行天数</small><b>{tripDays(trip.startDate, trip.endDate)} 天 / {tripDays(trip.startDate, trip.endDate) - 1} 晚</b></div><div><small>国家</small><b>{trip.countries.join(' · ')}</b></div><div><small>公路里程</small><b>约 {formatKm(trip.roadEstimateKm ?? intercityRoutes.reduce((sum, route) => sum + route.km, 0))}</b></div><div><small>旅行状态</small><b>计划中</b></div></div>
+    </div></header>
+    <main className="shell detail-main">
+      <TripSummary trip={trip} />
+      <BudgetTable tripId={trip.id} travelers={trip.travelers} items={budget} />
+      <section className="section" id="rental"><div className="section-heading"><div><span className="section-kicker">03</span><h2>租车方案</h2></div><p>租车预算 ¥8,000；油费、路桥和停车另计</p></div><div className="rental-grid">{rentalNotes.map((note, index) => <article key={note.title}><span>{index === 0 ? '推荐 · 两段租车' : '备选 · 单车到底'}</span><h3>{note.title}</h3><p>{note.body.replace(note.title, '').replace(index === 0 ? '推荐 · 两段租车' : '备选 · 单车到底', '').trim()}</p></article>)}</div></section>
+      <OverviewMap trip={trip} routes={routes} />
+      <section className="section" id="days"><div className="section-heading"><div><span className="section-kicker">05</span><h2>逐日行程</h2></div><p>点击日期展开；地图只在展开后初始化</p></div>
+        <div className="chapters">{trip.chapters?.map((chapter) => <section key={chapter.title}><header><h3>{chapter.title}</h3><span>{chapter.range}</span></header><div className="day-list">{chapter.dayNumbers.map((number) => {
+          const day = days.find((item) => item.dayNumber === number)
+          return day ? <DayCard key={number} day={day} places={placeMap} routes={routeMap} defaultOpen={number === 1} /> : null
+        })}</div></section>)}</div>
+      </section>
+      <section className="section" id="roads"><div className="section-heading"><div><span className="section-kicker">06</span><h2>长途公路表</h2></div><p>只统计 6 条城市间路线</p></div><div className="road-table table-wrap"><table><thead><tr><th>路线</th><th>公里数</th><th>纯导航</th><th>建议预留</th></tr></thead><tbody>{intercityRoutes.map((route) => <tr key={route.key}><td>{route.label}</td><td>{formatKm(route.km)}</td><td>{route.hours}h</td><td>{route.suggestedHours}h</td></tr>)}</tbody><tfoot><tr><td>城市间合计</td><td>{formatKm(intercityRoutes.reduce((sum, route) => sum + route.km, 0))}</td><td colSpan={2}>另留检查站、补给和休息时间</td></tr></tfoot></table></div></section>
+      <PackingChecklist tripId={trip.id} packing={packing} />
+      <section className="section sources-section" id="sources"><div className="section-heading"><div><span className="section-kicker">08</span><h2>资料与复核</h2></div><p>票价与规则在出发前复核</p></div><div className="sources-grid">{sources.map((source) => <a key={source.key} href={source.url} target="_blank" rel="noreferrer"><b>{sourceNames[source.key] ?? source.key}</b><span>打开官方 / 参考资料 ↗</span></a>)}</div></section>
+    </main>
+    <footer><div className="shell"><b>规划版 · 数据来自原始旅行方案</b><p>金额为预算，不是报价；航班、签证、道路通行与租车条款均需在付款前书面确认。</p></div></footer>
+  </>
+}

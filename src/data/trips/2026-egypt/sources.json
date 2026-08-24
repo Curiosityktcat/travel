@@ -1,0 +1,34 @@
+[
+  {
+    "key": "tr",
+    "url": "https://goturkiye.com/routes/2-day-itinerary-istanbul-historic-peninsula"
+  },
+  {
+    "key": "blue",
+    "url": "https://goturkiye.com/istanbul/blue-mosque"
+  },
+  {
+    "key": "bosphorus",
+    "url": "https://goturkiye.com/istanbul/bosphorus"
+  },
+  {
+    "key": "dolma",
+    "url": "https://www.millisaraylar.gov.tr/Lokasyon/3/Dolmabahce-Sarayi"
+  },
+  {
+    "key": "egy",
+    "url": "https://egymonuments.gov.eg/en/"
+  },
+  {
+    "key": "thebes",
+    "url": "https://egymonuments.gov.eg/en/world-heritage/ancient-thebes-and-its-necropolis"
+  },
+  {
+    "key": "siwa",
+    "url": "https://www.experienceegypt.eg/en/City/15/siwa-oasis"
+  },
+  {
+    "key": "gem",
+    "url": "https://visit-gem.com/CMIntro"
+  }
+]

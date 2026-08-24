@@ -1,0 +1,63 @@
+[
+  {
+    "id": "2026-egypt",
+    "title": "2026 伊斯坦布尔 × 埃及婚假旅行",
+    "cover": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/96/Pyramids_of_the_Giza_Necropolis.jpg/3840px-Pyramids_of_the_Giza_Necropolis.jpg?utm_source=zh.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+    "countries": [
+      "土耳其",
+      "埃及"
+    ],
+    "cities": [
+      "重庆",
+      "伊斯坦布尔",
+      "赫尔格达",
+      "阿斯旺",
+      "卢克索",
+      "开罗",
+      "锡瓦",
+      "马特鲁",
+      "亚历山大"
+    ],
+    "startDate": "2026-11-05",
+    "endDate": "2026-11-29",
+    "travelers": 4,
+    "status": "planned",
+    "summary": "25 天城市、海岛、神庙和沙漠自驾行程。",
+    "plannedBudget": 65404,
+    "photoCount": 35,
+    "searchTerms": [
+      "独立大街 & 复古电车",
+      "加拉达塔",
+      "圣索菲亚",
+      "蓝色清真寺",
+      "地下水宫",
+      "加拉达大桥",
+      "老城景观天台",
+      "Balat 彩色街区",
+      "奥塔科伊海边",
+      "多尔玛巴赫切宫",
+      "Kadıköy & Moda",
+      "大巴扎 & 香料市场",
+      "Orange Bay",
+      "菲莱神庙",
+      "尼罗河 Felucca",
+      "卢克索神庙",
+      "卢克索热气球",
+      "帝王谷",
+      "哈布城",
+      "门农巨像",
+      "卡纳克神庙",
+      "锡瓦盐湖",
+      "大沙海",
+      "沙利古堡 & 死者之山",
+      "Ageeba Beach",
+      "克里奥帕特拉海滩",
+      "凯特贝城堡",
+      "亚历山大图书馆",
+      "吉萨金字塔群 & 狮身人面像",
+      "大埃及博物馆（GEM）",
+      "埃及文明博物馆（NMEC）",
+      "哈利利市场 / CFC"
+    ]
+  }
+]

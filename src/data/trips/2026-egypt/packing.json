@@ -1,0 +1,273 @@
+{
+  "categories": [
+    "证件与资金",
+    "租车用品",
+    "电子与飞行",
+    "衣物",
+    "生活用品",
+    "常用药品",
+    "防盗与安全",
+    "实用 APP"
+  ],
+  "items": [
+    {
+      "id": "passport",
+      "category": "证件与资金",
+      "name": "护照",
+      "detail": "抵达时有效期不少于 6 个月；留空白页，云端备份扫描件。",
+      "shared": false
+    },
+    {
+      "id": "license",
+      "category": "证件与资金",
+      "name": "驾照原件",
+      "detail": "主驾和副驾均携带。",
+      "shared": false
+    },
+    {
+      "id": "license_trans",
+      "category": "证件与资金",
+      "name": "国际驾照 / 翻译件",
+      "detail": "与原件同时使用；按两段车行书面要求办理。",
+      "shared": false
+    },
+    {
+      "id": "credit",
+      "category": "证件与资金",
+      "name": "国际信用卡",
+      "detail": "主驾驶员本人 Visa / Mastercard；额度覆盖押金。",
+      "shared": false
+    },
+    {
+      "id": "cash",
+      "category": "证件与资金",
+      "name": "美元现金",
+      "detail": "全队备 US$200–300。埃及单次电子旅游签官方费 US$30；其他办理方式临行核对。",
+      "shared": true
+    },
+    {
+      "id": "orders",
+      "category": "证件与资金",
+      "name": "机票、酒店、行程单",
+      "detail": "保存电子版；签证、租车和首晚订单打印一份。",
+      "shared": true
+    },
+    {
+      "id": "car_holder",
+      "category": "租车用品",
+      "name": "手机支架",
+      "detail": "选稳固款，取车后安装。",
+      "shared": true
+    },
+    {
+      "id": "car_charger",
+      "category": "租车用品",
+      "name": "多口车充",
+      "detail": "取车时检查点烟器；另备充电宝。",
+      "shared": true
+    },
+    {
+      "id": "rental_order",
+      "category": "租车用品",
+      "name": "租车预订单",
+      "detail": "含驾驶员、车型、保险、取还车地点。",
+      "shared": true
+    },
+    {
+      "id": "inspection",
+      "category": "租车用品",
+      "name": "验车工具",
+      "detail": "手机拍 360° 视频；带笔标注划痕。",
+      "shared": true
+    },
+    {
+      "id": "adapter",
+      "category": "电子与飞行",
+      "name": "转换插头",
+      "detail": "土耳其、埃及均以 C/F 欧标圆孔为主；带万能转换头。",
+      "shared": false
+    },
+    {
+      "id": "powerbank",
+      "category": "电子与飞行",
+      "name": "充电宝",
+      "detail": "≤100Wh、3C 清晰、随身携带；不可托运，数量按航司规则。",
+      "shared": false
+    },
+    {
+      "id": "phone",
+      "category": "电子与飞行",
+      "name": "手机与降噪耳机",
+      "detail": "提前下载 Google Maps 离线地图。",
+      "shared": false
+    },
+    {
+      "id": "cables",
+      "category": "电子与飞行",
+      "name": "数据线",
+      "detail": "每种接口多备一根。",
+      "shared": false
+    },
+    {
+      "id": "neck_pillow",
+      "category": "电子与飞行",
+      "name": "颈枕",
+      "detail": "长途飞行使用。",
+      "shared": false
+    },
+    {
+      "id": "footrest",
+      "category": "电子与飞行",
+      "name": "飞机腿托",
+      "detail": "先确认航司允许；起降时收起，不影响通道。",
+      "shared": false
+    },
+    {
+      "id": "istanbul_clothes",
+      "category": "衣物",
+      "name": "伊斯坦布尔",
+      "detail": "风衣、针织衫、长裤、薄羽绒；丝巾用于清真寺。",
+      "shared": false
+    },
+    {
+      "id": "egypt_clothes",
+      "category": "衣物",
+      "name": "埃及",
+      "detail": "短袖、衬衫、长裤、薄外套；沙漠早晚加厚外套。",
+      "shared": false
+    },
+    {
+      "id": "shoes",
+      "category": "衣物",
+      "name": "运动鞋 / 平底鞋",
+      "detail": "适合石板路、神庙和沙地。",
+      "shared": false
+    },
+    {
+      "id": "sun",
+      "category": "衣物",
+      "name": "防晒用品",
+      "detail": "防晒霜、墨镜、遮阳帽。",
+      "shared": false
+    },
+    {
+      "id": "toiletries",
+      "category": "生活用品",
+      "name": "洗漱包",
+      "detail": "牙刷、牙膏和旅行装洗护。",
+      "shared": false
+    },
+    {
+      "id": "disposable",
+      "category": "生活用品",
+      "name": "一次性内裤 / 洗脸巾",
+      "detail": "按需准备，减少途中洗晒。",
+      "shared": false
+    },
+    {
+      "id": "cup",
+      "category": "生活用品",
+      "name": "折叠水杯",
+      "detail": "埃及只喝瓶装水。",
+      "shared": false
+    },
+    {
+      "id": "sleep",
+      "category": "生活用品",
+      "name": "眼罩与耳塞",
+      "detail": "飞机和酒店使用。",
+      "shared": false
+    },
+    {
+      "id": "stomach",
+      "category": "常用药品",
+      "name": "肠胃药",
+      "detail": "蒙脱石散、黄连素；按说明或医嘱使用。",
+      "shared": false
+    },
+    {
+      "id": "fever",
+      "category": "常用药品",
+      "name": "退烧 / 感冒药",
+      "detail": "布洛芬、个人常用药；避免重复成分。",
+      "shared": false
+    },
+    {
+      "id": "firstaid",
+      "category": "常用药品",
+      "name": "创可贴与消毒用品",
+      "detail": "处理磨脚和小划伤。",
+      "shared": true
+    },
+    {
+      "id": "allergy",
+      "category": "常用药品",
+      "name": "抗过敏药",
+      "detail": "按个人病史准备。",
+      "shared": false
+    },
+    {
+      "id": "motion",
+      "category": "常用药品",
+      "name": "晕车 / 晕船药",
+      "detail": "长途公路、快艇和帆船使用。",
+      "shared": false
+    },
+    {
+      "id": "lock",
+      "category": "防盗与安全",
+      "name": "行李锁",
+      "detail": "公共交通和寄存时使用。",
+      "shared": true
+    },
+    {
+      "id": "phone_strap",
+      "category": "防盗与安全",
+      "name": "手机挂绳 / 防盗扣",
+      "detail": "巴扎和热门景点使用。",
+      "shared": false
+    },
+    {
+      "id": "rfid",
+      "category": "防盗与安全",
+      "name": "RFID 卡包",
+      "detail": "集中收纳银行卡和备用现金。",
+      "shared": false
+    },
+    {
+      "id": "maps_app",
+      "category": "实用 APP",
+      "name": "地图",
+      "detail": "Google Maps；提前下载离线区域。",
+      "shared": false
+    },
+    {
+      "id": "translate_app",
+      "category": "实用 APP",
+      "name": "翻译",
+      "detail": "DeepL / Google Translate，下载离线语言包。",
+      "shared": false
+    },
+    {
+      "id": "taxi_app",
+      "category": "实用 APP",
+      "name": "打车",
+      "detail": "土耳其：BiTaksi / Uber；埃及：Uber / Careem。",
+      "shared": false
+    },
+    {
+      "id": "booking_app",
+      "category": "实用 APP",
+      "name": "订票住宿",
+      "detail": "Booking、Agoda、Skyscanner。",
+      "shared": false
+    },
+    {
+      "id": "offline_docs",
+      "category": "实用 APP",
+      "name": "离线文件",
+      "detail": "护照、订单、保单和联系人存手机与云端。",
+      "shared": false
+    }
+  ]
+}

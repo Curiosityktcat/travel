@@ -1,0 +1,62 @@
+[
+  {
+    "key": "budget-1",
+    "category": "机票",
+    "planned": 20000,
+    "note": "全部机票按 ¥5,000/人 × 4 人"
+  },
+  {
+    "key": "budget-2",
+    "category": "埃及签证",
+    "planned": 864,
+    "note": "US$30/人 × 4 人；按 US$1 ≈ ¥7.20 折算。伊斯坦布尔按你的免签口径，保险不考虑"
+  },
+  {
+    "key": "budget-3",
+    "category": "住宿",
+    "planned": 12600,
+    "note": "伊斯坦布尔：2房 × 5晚 × ¥500；埃及：2房 × 19晚 × ¥200"
+  },
+  {
+    "key": "budget-4",
+    "category": "餐饮",
+    "planned": 9400,
+    "note": "伊斯坦布尔：4人 × 5天 × ¥150；埃及：4人 × 20天 × ¥80"
+  },
+  {
+    "key": "budget-5",
+    "category": "租车",
+    "planned": 8000,
+    "note": "按你的口径锁定 ¥8,000；异地还车、全险和第二驾驶员是否包含需看最终报价"
+  },
+  {
+    "key": "budget-6",
+    "category": "油费 / 路桥 / 停车",
+    "planned": 2200,
+    "note": "约 2,700 km；按 9L/100km 与 92 号油 22.25 EGP/L 估算，再加停车洗车和价格缓冲"
+  },
+  {
+    "key": "budget-7",
+    "category": "景点门票",
+    "planned": 7300,
+    "note": "按下方已查到的外国成人官方价折算；不含胡夫金字塔内部、图坦卡蒙墓和商业拍摄许可"
+  },
+  {
+    "key": "budget-8",
+    "category": "体验项目",
+    "planned": 3200,
+    "note": "Orange Bay、热气球、Felucca、锡瓦 4×4 等合并按你的口径"
+  },
+  {
+    "key": "budget-9",
+    "category": "拍摄器材",
+    "planned": 0,
+    "note": "待定，当前按 ¥0 计入"
+  },
+  {
+    "key": "budget-10",
+    "category": "通信 / 小费 / 消耗品",
+    "planned": 1840,
+    "note": "按你的最新口径"
+  }
+]

@@ -1,0 +1,628 @@
+[
+  {
+    "key": "istiklal",
+    "name": "独立大街 & 复古电车",
+    "coordinates": [
+      41.034,
+      28.977
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.034,28.977",
+    "introduction": "从塔克西姆延伸到隧道广场的城市客厅，19 世纪立面、拱廊、书店和红色电车最适合刚落地后的便服扫街；傍晚人流很密，器材要贴身。",
+    "sourceUrl": "https://goturkiye.com/istanbul/bosphorus",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/ae/Istiklal_Avenue_in_Istanbul_-_Turkey.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://en.wikipedia.org/wiki/%C4%B0stiklal_Avenue",
+        "title": "İstiklal Avenue",
+        "isOwn": false
+      },
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/b/bb/Istiklal_caddesi_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
+        "source": "https://commons.wikimedia.org/wiki/File:Istiklal_caddesi_2.jpg",
+        "title": "Istiklal caddesi 2.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "galata",
+    "name": "加拉达塔",
+    "coordinates": [
+      41.0256,
+      28.9741
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.0256,28.9741",
+    "introduction": "中世纪石塔位于陡坡街区制高点，环形观景台能同时看到金角湾、老城天际线与博斯普鲁斯；日落前排队时间要留足。",
+    "sourceUrl": "https://goturkiye.com/istanbul/bosphorus",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/Galata_Tower_3.jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:Galata_Tower_3.jpg",
+        "title": "Galata Tower 3.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "hagia",
+    "name": "圣索菲亚",
+    "coordinates": [
+      41.0086,
+      28.9802
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.0086,28.9802",
+    "introduction": "近 1,500 年的穹顶建筑把东罗马结构、金色马赛克与奥斯曼书法叠在同一空间；重点不是“打卡门面”，而是看巨穹如何像悬浮在光里。",
+    "sourceUrl": "https://goturkiye.com/istanbul/hagia-sophia",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/4/4a/Hagia_Sophia_%28228968325%29.jpeg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://en.wikipedia.org/wiki/Hagia_Sophia",
+        "title": "Hagia Sophia",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "blue",
+    "name": "蓝色清真寺",
+    "coordinates": [
+      41.0054,
+      28.9768
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.0054,28.9768",
+    "introduction": "六座宣礼塔与层叠穹顶构成苏丹艾哈迈德广场最完整的轮廓，室内以大量蓝色伊兹尼克瓷砖得名；它仍是礼拜场所，需避开礼拜时段并遵守着装。",
+    "sourceUrl": "https://goturkiye.com/istanbul/blue-mosque",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/0/03/Istanbul_%2834223582516%29_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://en.wikipedia.org/wiki/Blue_Mosque%2C_Istanbul",
+        "title": "Blue Mosque, Istanbul",
+        "isOwn": false
+      },
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/7/72/Blue_mosque_Istanbul_exterior_2007_002.jpg/1280px-Blue_mosque_Istanbul_exterior_2007_002.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "source": "https://commons.wikimedia.org/wiki/File:Blue_mosque_Istanbul_exterior_2007_002.jpg",
+        "title": "Blue mosque Istanbul exterior 2007 002.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "cistern",
+    "name": "地下水宫",
+    "coordinates": [
+      41.0084,
+      28.9779
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.0084,28.9779",
+    "introduction": "6 世纪蓄水池由 336 根大理石柱撑起，低光、水面倒影与美杜莎柱础让它像地下舞台；适合轻装拍摄，不适合大型三脚架。",
+    "sourceUrl": "https://goturkiye.com/routes/2-day-itinerary-istanbul-historic-peninsula",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ae/Cisterna_Bas%C3%ADlica%2C_Estambul%2C_Turqu%C3%ADa%2C_2024-09-28%2C_DD_58-60_HDR.jpg/3840px-Cisterna_Bas%C3%ADlica%2C_Estambul%2C_Turqu%C3%ADa%2C_2024-09-28%2C_DD_58-60_HDR.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+        "source": "https://en.wikipedia.org/wiki/Basilica_Cistern",
+        "title": "Basilica Cistern",
+        "isOwn": false
+      },
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e6/Basilica_Cistern_Istanbul.JPG/1280px-Basilica_Cistern_Istanbul.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
+        "source": "https://commons.wikimedia.org/wiki/File:Basilica_Cistern_Istanbul.JPG",
+        "title": "Basilica Cistern Istanbul.JPG",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "galatabridge",
+    "name": "加拉达大桥",
+    "coordinates": [
+      41.0202,
+      28.9734
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.0202,28.9734",
+    "introduction": "桥面把老城与卡拉柯伊连起来，上层是钓鱼人和海鸥，下层是餐馆；蓝调时刻可同时收进清真寺剪影、渡轮航迹和城市灯光。",
+    "sourceUrl": "https://goturkiye.com/istanbul/bosphorus",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/4/43/Galata_Bridge_from_Galata_Tower.JPG/3840px-Galata_Bridge_from_Galata_Tower.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+        "source": "https://en.wikipedia.org/wiki/Galata_Bridge",
+        "title": "Galata Bridge",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "rooftop",
+    "name": "老城景观天台",
+    "coordinates": [
+      41.008,
+      28.971
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.008,28.971",
+    "introduction": "地毯、圆形座椅、海鸥与清真寺天际线是经典组合，但多数属于收费布景场地；必须提前确认包场、裙装、投喂海鸥与商业摄影价格。",
+    "sourceUrl": "https://goturkiye.com/routes/2-day-itinerary-istanbul-historic-peninsula",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/5/5e/Istanbul2010.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://en.wikipedia.org/wiki/Historic_Areas_of_Istanbul",
+        "title": "Historic Areas of Istanbul",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "balat",
+    "name": "Balat 彩色街区",
+    "coordinates": [
+      41.029,
+      28.949
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.029,28.949",
+    "introduction": "陡坡、彩色排屋和小咖啡馆适合复古日常穿搭。这里是居民区，避免堵门、占路和高声拍摄。",
+    "sourceUrl": "https://goturkiye.com/istanbul/bosphorus",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/15/Balat_houses.jpg/3840px-Balat_houses.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+        "source": "https://en.wikipedia.org/wiki/Balat%2C_Fatih",
+        "title": "Balat, Fatih",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "ortakoy",
+    "name": "奥塔科伊海边",
+    "coordinates": [
+      41.0472,
+      29.0268
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.0472,29.0268",
+    "introduction": "新巴洛克清真寺紧贴博斯普鲁斯水面，身后是跨海大桥；落日逆光适合拍剪影，但周末人多，应预留堵车与下车步行时间。",
+    "sourceUrl": "https://goturkiye.com/istanbul/bosphorus",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d8/Istanbul_asv2020-02_img60_Ortak%C3%B6y_Mosque.jpg/3840px-Istanbul_asv2020-02_img60_Ortak%C3%B6y_Mosque.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+        "source": "https://en.wikipedia.org/wiki/Ortak%C3%B6y_Mosque",
+        "title": "Ortaköy Mosque",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "dolma",
+    "name": "多尔玛巴赫切宫",
+    "coordinates": [
+      41.0392,
+      29.0007
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.0392,29.0007",
+    "introduction": "19 世纪海峡宫殿把奥斯曼礼制与欧洲新古典、巴洛克装饰结合，水晶楼梯和巨型吊灯是内部精华；官方现列外国成人联票 2,000 TRY，价格须临行复核。",
+    "sourceUrl": "https://www.millisaraylar.gov.tr/Lokasyon/3/Dolmabahce-Sarayi",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Dolmabahce_Istanbul_Turkey.jpg/3840px-Dolmabahce_Istanbul_Turkey.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+        "source": "https://en.wikipedia.org/wiki/Dolmabah%C3%A7e_Palace",
+        "title": "Dolmabahçe Palace",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "kadikoy",
+    "name": "Kadıköy & Moda",
+    "coordinates": [
+      40.991,
+      29.027
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=40.991,29.027",
+    "introduction": "亚洲区的市场、咖啡馆和滨海草地比老城更生活化；渡轮本身就是欧亚切换的最佳体验，甲板可拍海鸥、风与城市层次。",
+    "sourceUrl": "https://goturkiye.com/istanbul/bosphorus",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/e/e0/Haydarpasa_train_station_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://en.wikipedia.org/wiki/Kad%C4%B1k%C3%B6y",
+        "title": "Kadıköy",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "bazaar",
+    "name": "大巴扎 & 香料市场",
+    "coordinates": [
+      41.0107,
+      28.968
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=41.0107,28.968",
+    "introduction": "大巴扎以迷宫式拱顶街巷和金饰、地毯、陶瓷见长；香料市场更适合拍色彩与买小份伴手礼。先问价、再砍价，贵重物品不要离身。",
+    "sourceUrl": "https://goturkiye.com/routes/2-day-itinerary-istanbul-historic-peninsula",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/d/de/Istanbul_asv2021-11_img41_Grand_Bazaar.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://en.wikipedia.org/wiki/Grand_Bazaar%2C_Istanbul",
+        "title": "Grand Bazaar, Istanbul",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "orange",
+    "name": "Orange Bay",
+    "coordinates": [
+      27.126,
+      33.96
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=27.126,33.96",
+    "introduction": "Giftun 群岛附近的沙洲和浅色海水适合泳装、度假装拍照。确认上岛费、浮潜装备、午餐和返航时间。",
+    "sourceUrl": "https://www.experienceegypt.eg/en",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/d/d6/Hurghada_Hotels_R03.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://en.wikipedia.org/wiki/Hurghada",
+        "title": "Hurghada",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "philae",
+    "name": "菲莱神庙",
+    "coordinates": [
+      24.0253,
+      32.8842
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=24.0253,32.8842",
+    "introduction": "供奉伊西斯的托勒密时期神庙坐落在 Agilkia 岛，必须乘船抵达；建筑曾在 UNESCO 努比亚拯救工程中整体迁移，水岸柱廊最有“漂浮神殿”的感觉。",
+    "sourceUrl": "https://egymonuments.gov.eg/archaeological-sites/philae/",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/Philae_Temple_RHikal.jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:Philae_Temple_RHikal.jpg",
+        "title": "Philae Temple RHikal.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "felucca",
+    "name": "尼罗河 Felucca",
+    "coordinates": [
+      24.0889,
+      32.8899
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=24.0889,32.8899",
+    "introduction": "传统三角帆船靠风缓慢穿过象岛与西岸沙丘，白帆、金色水面和船头留白非常适合双人远景；日落航次要提前和船主谈清时长与返航点。",
+    "sourceUrl": "https://www.experienceegypt.eg/en",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/7/72/Feluka1.jpg?utm_source=de.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://de.wikipedia.org/wiki/Feluke",
+        "title": "Feluke",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "luxortemple",
+    "name": "卢克索神庙",
+    "coordinates": [
+      25.6995,
+      32.6391
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=25.6995,32.6391",
+    "introduction": "与卡纳克由约 2.7 km 的狮身人面大道连接，夜间暖光会强化巨像、方尖碑和柱列的层次；适合作为抵达卢克索后的轻量夜游。",
+    "sourceUrl": "https://egymonuments.gov.eg/en/world-heritage/ancient-thebes-and-its-necropolis",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bc/Luxor-Tempel_Pylon_08.jpg/3840px-Luxor-Tempel_Pylon_08.jpg?utm_source=de.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+        "source": "https://de.wikipedia.org/wiki/Luxor-Tempel",
+        "title": "Luxor-Tempel",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "balloon",
+    "name": "卢克索热气球",
+    "coordinates": [
+      25.7356,
+      32.6194
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=25.7356,32.6194",
+    "introduction": "从西岸升空可同时看到尼罗河绿带、耕地边界与底比斯墓地；日出场受风况影响可能取消，应把退款、接送和保险写进订单。",
+    "sourceUrl": "https://www.experienceegypt.eg/en/City/7/luxor",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/Luxor_hot_air_balloon_E.jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:Luxor_hot_air_balloon_E.jpg",
+        "title": "Luxor hot air balloon E.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "valley",
+    "name": "帝王谷",
+    "coordinates": [
+      25.7402,
+      32.6014
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=25.7402,32.6014",
+    "introduction": "新王国法老把陵墓凿入西岸山谷，精华在墓道壁画的色彩与来世文本；开放墓室轮换，图坦卡蒙等特殊墓通常另购票。",
+    "sourceUrl": "https://egymonuments.gov.eg/en/world-heritage/ancient-thebes-and-its-necropolis",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/Thebes%2C_Luxor%2C_Egypt%2C_Panoramic_view_of_the_Valley_of_the_Kings.jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:Thebes%2C_Luxor%2C_Egypt%2C_Panoramic_view_of_the_Valley_of_the_Kings.jpg",
+        "title": "Thebes, Luxor, Egypt, Panoramic view of the Valley of the Kings.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "habu",
+    "name": "哈布城",
+    "coordinates": [
+      25.719,
+      32.6013
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=25.719,32.6013",
+    "introduction": "拉美西斯三世祭殿以保存度极高的彩色凹雕和战争场景著称，体量比热门神庙更容易拍出空旷感；早进场优先拍第二庭院与高柱。",
+    "sourceUrl": "https://egymonuments.gov.eg/monuments/the-temple-of-medinet-habu/",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/e/e4/Mortuary_temple_of_Ramesses_III.jpg?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://fr.wikipedia.org/wiki/Temple_des_millions_d'ann%C3%A9es_de_Rams%C3%A8s_III",
+        "title": "Temple des millions d'années de Ramsès III",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "memnon",
+    "name": "门农巨像",
+    "coordinates": [
+      25.7206,
+      32.6105
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=25.7206,32.6105",
+    "introduction": "两尊约 18 米高的阿蒙霍特普三世坐像原守卫其祭殿入口，如今孤立在田野边；适合 15–20 分钟顺路停靠，不必单独留半天。",
+    "sourceUrl": "https://egymonuments.gov.eg/en/world-heritage/ancient-thebes-and-its-necropolis",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/5/53/EGYPT-AMENHOTEPIII.JPG?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://fr.wikipedia.org/wiki/Colosses_de_Memnon",
+        "title": "Colosses de Memnon",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "karnak",
+    "name": "卡纳克神庙",
+    "coordinates": [
+      25.7188,
+      32.6573
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=25.7188,32.6573",
+    "introduction": "核心是阿蒙神庙，大柱厅有 134 根石柱。06:00 开门，首批入园人少、光线好。",
+    "sourceUrl": "https://egymonuments.gov.eg/en/archaeological-sites/karnak/",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/Temple-Karnak.jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:Temple-Karnak.jpg",
+        "title": "Temple-Karnak.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "salt",
+    "name": "锡瓦盐湖",
+    "coordinates": [
+      29.214,
+      25.558
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=29.214,25.558",
+    "introduction": "高盐度水体呈饱和蓝绿，盐壳与荒漠形成强烈色差；不要跳水，脚部伤口会刺痛，穿涉水鞋、拍后用淡水冲洗器材与皮肤。",
+    "sourceUrl": "https://www.experienceegypt.eg/en/City/15/siwa-oasis",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/a/af/%D9%8A%D9%88%D9%85_%D8%AC%D8%AF%D9%8A%D8%AF.jpg?utm_source=zh.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://zh.wikipedia.org/wiki/%E9%94%A1%E7%93%A6%E7%BB%BF%E6%B4%B2",
+        "title": "锡瓦绿洲",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "sandsea",
+    "name": "大沙海",
+    "coordinates": [
+      29.079,
+      25.459
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=29.079,25.459",
+    "introduction": "锡瓦南侧巨型沙丘适合冲沙、滑沙和日落星空，但官方与旅行安全建议都指向“持证向导 + 许可”；租赁 SUV 留在公路端。",
+    "sourceUrl": "https://www.experienceegypt.eg/en/City/15/siwa-oasis",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9e/SiwaSandDunes.jpg/3840px-SiwaSandDunes.jpg?utm_source=fr.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+        "source": "https://fr.wikipedia.org/wiki/Grande_mer_de_sable",
+        "title": "Grande mer de sable",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "shali",
+    "name": "沙利古堡 & 死者之山",
+    "coordinates": [
+      29.2032,
+      25.5195
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=29.2032,25.5195",
+    "introduction": "沙利用盐、泥和黏土构成的 kershef 建筑层层叠在绿洲中心；死者之山则保存希腊罗马时期岩墓，清晨光线最能显出土色纹理。",
+    "sourceUrl": "https://www.experienceegypt.eg/en/City/15/siwa-oasis",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/Shali_fortress.jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:Shali_fortress.jpg",
+        "title": "Shali fortress.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "ageeba",
+    "name": "Ageeba Beach",
+    "coordinates": [
+      31.417,
+      27.0009
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=31.417,27.0009",
+    "introduction": "弧形海湾由白沙、石灰岩崖壁和蓝色海水组成。11 月拍照先看风浪、开放和下崖通道。",
+    "sourceUrl": "https://www.experienceegypt.eg/en/search/in",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/AGIBA_BEACH4.jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:AGIBA_BEACH4.jpg",
+        "title": "AGIBA BEACH4.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "cleopatra",
+    "name": "克里奥帕特拉海滩",
+    "coordinates": [
+      31.3666,
+      27.2181
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=31.3666,27.2181",
+    "introduction": "海岸巨石围出天然潮池，传说与克里奥帕特拉相关；更适合看海和拍岩石纹理，不应把强浪环境当作下水点。",
+    "sourceUrl": "https://www.experienceegypt.eg/en/search/in",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/Cleopatra_beach.jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:Cleopatra_beach.jpg",
+        "title": "Cleopatra beach.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "qaitbay",
+    "name": "凯特贝城堡",
+    "coordinates": [
+      31.2139,
+      29.8856
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=31.2139,29.8856",
+    "introduction": "15 世纪海防城堡建在古代亚历山大灯塔遗址附近，厚重石墙、拱券与地中海形成干净背景；上午外墙顺光，傍晚更适合海滨剪影。",
+    "sourceUrl": "https://www.experienceegypt.eg/en/City/1/alexandria",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/1/17/Alexandria_Egypt_%28235108463%29.jpeg?utm_source=pt.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://pt.wikipedia.org/wiki/Cidadela_de_Qaitbay",
+        "title": "Cidadela de Qaitbay",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "library",
+    "name": "亚历山大图书馆",
+    "coordinates": [
+      31.2089,
+      29.9092
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=31.2089,29.9092",
+    "introduction": "现代图书馆以倾斜圆盘体量和刻有多种文字的花岗岩外墙回应古代学术传统；外观适合广角建筑照，入内需按开放时间安检购票。",
+    "sourceUrl": "https://www.bibalex.org/en/default",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/9/93/Egypt.Alexandria.BibliothecaAlexandrina.02.jpg?utm_source=es.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://es.wikipedia.org/wiki/Bibliotheca_Alexandrina",
+        "title": "Bibliotheca Alexandrina",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "giza",
+    "name": "吉萨金字塔群 & 狮身人面像",
+    "coordinates": [
+      29.9792,
+      31.1342
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=29.9792,31.1342",
+    "introduction": "胡夫、哈夫拉、门卡乌拉金字塔与狮身人面像是核心。先拍沙漠侧全景，再到狮身人面像；区域票 700 EGP，不含金字塔内部。",
+    "sourceUrl": "https://egymonuments.gov.eg/en/archaeological-sites/giza-plateau/",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/96/Pyramids_of_the_Giza_Necropolis.jpg/3840px-Pyramids_of_the_Giza_Necropolis.jpg?utm_source=zh.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+        "source": "https://zh.wikipedia.org/wiki/%E5%90%89%E8%96%A9%E9%87%91%E5%AD%97%E5%A1%94%E7%BE%A4",
+        "title": "吉薩金字塔群",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "gem",
+    "name": "大埃及博物馆（GEM）",
+    "coordinates": [
+      29.9936,
+      31.1197
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=29.9936,31.1197",
+    "introduction": "中庭、拉美西斯二世像和大阶梯适合简洁日常穿搭。专业器材规则以预约条款为准。",
+    "sourceUrl": "https://visit-gem.com/CMIntro",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/Grand_Egyptian_Museum%2C_Giza%2C_GG%2C_EGY_(47902615061).jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:Grand_Egyptian_Museum%2C_Giza%2C_GG%2C_EGY_(47902615061).jpg",
+        "title": "Grand Egyptian Museum, Giza, GG, EGY (47902615061).jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "nmec",
+    "name": "埃及文明博物馆（NMEC）",
+    "coordinates": [
+      30.0087,
+      31.2484
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=30.0087,31.2484",
+    "introduction": "以跨时代文明叙事串起史前、法老、科普特、伊斯兰与现代埃及，皇家木乃伊厅是核心；厅内保持安静并严格遵守禁拍规定。",
+    "sourceUrl": "https://nmec.gov.eg/",
+    "photos": [
+      {
+        "url": "https://commons.wikimedia.org/wiki/Special:Redirect/file/National_Museum_of_Egyptian_Civilization_2025_72.jpg?width=1200",
+        "source": "https://commons.wikimedia.org/wiki/File:National_Museum_of_Egyptian_Civilization_2025_72.jpg",
+        "title": "National Museum of Egyptian Civilization 2025 72.jpg",
+        "isOwn": false
+      }
+    ]
+  },
+  {
+    "key": "khan",
+    "name": "哈利利市场 / CFC",
+    "coordinates": [
+      30.0478,
+      31.2627
+    ],
+    "mapLink": "https://www.google.com/maps/search/?api=1&query=30.0478,31.2627",
+    "introduction": "哈利利适合香精、铜器、灯具和街巷扫拍，CFC 更适合固定价格购物与最后补货；两处择一为主，避免购物日塞得过满。",
+    "sourceUrl": "https://www.experienceegypt.eg/en/City/2/cairo",
+    "photos": [
+      {
+        "url": "https://upload.wikimedia.org/wikipedia/commons/4/46/Khan_Elkhalili_-_Cairo_1875.jpg?utm_source=de.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+        "source": "https://de.wikipedia.org/wiki/Chan_el-Chalili",
+        "title": "Chan el-Chalili",
+        "isOwn": false
+      }
+    ]
+  }
+]
