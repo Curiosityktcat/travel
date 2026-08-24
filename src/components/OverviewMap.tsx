@@ -4,7 +4,7 @@ import type { Route, Trip } from '../types/trip'
 
 const tileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
 
-export function OverviewMap({ trip, routes }: { trip: Trip; routes: Route[] }) {
+export function OverviewMap({ trip, routes }: { trip: Pick<Trip, 'overviewStops' | 'flightLegs'>; routes: Route[] }) {
   const container = useRef<HTMLDivElement>(null)
 
   useEffect(() => {

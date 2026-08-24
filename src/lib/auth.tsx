@@ -16,6 +16,7 @@ export interface AuthUser {
   displayName: string
   color: string | null
   mustChangePassword: boolean
+  emailVerified: boolean
   memberships: Membership[]
 }
 

@@ -81,6 +81,18 @@ out = subprocess.run(["grep", "-rnE", r"SECRET_KEY *= *[\"'][^\"']{8,}",
                       "/home/huangxb/travel/server/"], capture_output=True, text=True).stdout
 check("server/ 无硬编码 SECRET_KEY", not out.strip(), out[:200])
 
+# 复原 owner 密码与首登改密标记，别把账号留在测试态
+def restore_owner():
+    from werkzeug.security import generate_password_hash as _gph
+    c2 = sqlite3.connect(DB)
+    c2.execute("update users set password_hash=?, must_change_password=1 where email=?", (_gph(PW), OWNER_EMAIL))
+    c2.execute("delete from trip_members where user_id in (select id from users where email=?)", (OUTSIDER_EMAIL,))
+    c2.execute("delete from users where email=?", (OUTSIDER_EMAIL,))
+    c2.commit()
+
+
+restore_owner()
+
 print("\n=== 登录与组队验收 ===")
 for n, ok, d in results:
     print(("  ✓ " if ok else "  ✗ ") + n + ("" if ok else f"   → {d}"))

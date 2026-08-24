@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
   color TEXT,
   must_change_password INTEGER NOT NULL DEFAULT 1 CHECK (must_change_password IN (0, 1)),
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+  email_verified INTEGER NOT NULL DEFAULT 0 CHECK (email_verified IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_login_at TEXT
 );
@@ -21,7 +22,9 @@ CREATE TABLE IF NOT EXISTS trips (
   status TEXT NOT NULL CHECK (status IN ('planned', 'traveling', 'completed')),
   source_updated_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  guide_public INTEGER NOT NULL DEFAULT 1 CHECK (guide_public IN (0, 1)),
+  itinerary_public INTEGER NOT NULL DEFAULT 0 CHECK (itinerary_public IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS trip_members (
@@ -218,7 +221,8 @@ CREATE TABLE IF NOT EXISTS journal_entries (
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'confirmed')),
   published_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('public', 'members', 'private'))
 );
 
 CREATE TABLE IF NOT EXISTS daily_summaries (
@@ -243,3 +247,60 @@ CREATE TABLE IF NOT EXISTS sync_jobs (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS email_verification_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TEXT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rate_limits (
+  id TEXT PRIMARY KEY,
+  action TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  window_start TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (action, subject, window_start)
+);
+
+CREATE TABLE IF NOT EXISTS comments (
+  id TEXT PRIMARY KEY,
+  target_type TEXT NOT NULL CHECK (target_type IN ('guide', 'journal', 'post')),
+  target_id TEXT NOT NULL,
+  parent_id TEXT REFERENCES comments(id) ON DELETE SET NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('published', 'pending', 'hidden', 'deleted')),
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_comments_target
+  ON comments(target_type, target_id, created_at);
+
+CREATE TABLE IF NOT EXISTS comment_images (
+  id TEXT PRIMARY KEY,
+  comment_id TEXT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+  media_id TEXT NOT NULL REFERENCES media_assets(id) ON DELETE RESTRICT,
+  sort_order INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id TEXT PRIMARY KEY,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('markdown', 'html')),
+  body_md TEXT,
+  html_asset_id TEXT REFERENCES media_assets(id) ON DELETE RESTRICT,
+  cover_media_id TEXT REFERENCES media_assets(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('draft', 'pending', 'published', 'rejected')),
+  reject_reason TEXT,
+  ai_assisted INTEGER NOT NULL DEFAULT 0 CHECK (ai_assisted IN (0, 1)),
+  created_at TEXT NOT NULL,
+  published_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_posts_public
+  ON posts(status, published_at, created_at);

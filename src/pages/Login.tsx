@@ -23,7 +23,7 @@ export function Login() {
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState('')
   const requestedNext = searchParams.get('next')
-  const next = requestedNext?.startsWith('/') && !requestedNext.startsWith('//') ? requestedNext : '/'
+  const next = requestedNext?.startsWith('/') && !requestedNext.startsWith('//') ? requestedNext : '/member-trips'
 
   useEffect(() => {
     if (!loading && user) navigate(user.mustChangePassword ? `/change-password?next=${encodeURIComponent(next)}` : next, { replace: true })
@@ -53,6 +53,7 @@ export function Login() {
       <label>密码<input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
       {message && <p className="form-error" role="alert">{message}</p>}
       <button className="auth-primary" type="submit" disabled={submitting}>{submitting ? '验证中…' : '登录'}</button>
+      <a href="/register">没有账号？注册</a>
     </form>
   </section></main>
 }

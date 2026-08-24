@@ -62,6 +62,8 @@ def _migrate_existing_tables(connection) -> None:
         "must_change_password": "INTEGER NOT NULL DEFAULT 1 CHECK (must_change_password IN (0, 1))",
         "status": "TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled'))",
         "last_login_at": "TEXT",
+        # 旧的四个成员账号是人工创建并已在使用，迁移时视为已验证；新注册账号由接口显式写 0。
+        "email_verified": "INTEGER NOT NULL DEFAULT 1 CHECK (email_verified IN (0, 1))",
     }
     for name, definition in user_additions.items():
         if name not in user_columns:
@@ -83,6 +85,22 @@ def _migrate_existing_tables(connection) -> None:
     connection.execute("UPDATE trip_members SET joined_at = CURRENT_TIMESTAMP WHERE joined_at IS NULL")
     connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email) WHERE email IS NOT NULL")
     connection.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_trip_members_id ON trip_members(id) WHERE id IS NOT NULL")
+
+    trip_columns = _columns(connection, "trips")
+    trip_additions = {
+        "guide_public": "INTEGER NOT NULL DEFAULT 1 CHECK (guide_public IN (0, 1))",
+        "itinerary_public": "INTEGER NOT NULL DEFAULT 0 CHECK (itinerary_public IN (0, 1))",
+    }
+    for name, definition in trip_additions.items():
+        if name not in trip_columns:
+            connection.execute(f"ALTER TABLE trips ADD COLUMN {name} {definition}")
+
+    journal_columns = _columns(connection, "journal_entries")
+    if "visibility" not in journal_columns:
+        connection.execute(
+            "ALTER TABLE journal_entries ADD COLUMN visibility TEXT NOT NULL DEFAULT 'private' "
+            "CHECK (visibility IN ('public', 'members', 'private'))",
+        )
     _migrate_expense_split_method(connection)
 
 

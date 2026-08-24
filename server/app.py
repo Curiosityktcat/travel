@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import io
 import math
 import os
 import re
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,11 +16,14 @@ from urllib.parse import quote
 
 import requests as http_requests
 from flask import Flask, Response, g, jsonify, redirect, request, send_file, send_from_directory, session
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import storage
 from .db import connect
 from .init_db import init_database
+from .mailer import send_verification_email
+from .ratelimit import consume as consume_rate_limit
 from .worker import start_worker
 
 
@@ -31,6 +37,20 @@ DIST_DIR = ROOT / "dist"
 PUBLIC_DIR = ROOT / "public"
 DATA_DIR = ROOT / "src" / "data"
 CAPTCHA_URL = os.environ.get("CAPTCHA_URL", "http://127.0.0.1:3060")
+UGC_HOST = os.environ.get("TRAVEL_UGC_HOST", "ugc.curiosityktcat.cn").lower()
+HTML_MAX_BYTES = 2 * 1024 * 1024
+
+# 这里按城市列出景点，不从逐日行程生成公开结构，避免一次重构把日期关系也带出去。
+PUBLIC_PLACE_CITIES = {
+    "伊斯坦布尔": {"istiklal", "galata", "hagia", "blue", "cistern", "galatabridge", "rooftop", "balat", "ortakoy", "dolma", "kadikoy", "bazaar"},
+    "赫尔格达": {"orange"},
+    "阿斯旺": {"philae", "felucca"},
+    "卢克索": {"luxortemple", "balloon", "valley", "habu", "memnon", "karnak"},
+    "锡瓦": {"salt", "sandsea", "shali"},
+    "马特鲁": {"ageeba", "cleopatra"},
+    "亚历山大": {"qaitbay", "library"},
+    "开罗": {"giza", "gem", "nmec", "khan"},
+}
 
 
 def now_iso() -> str:
@@ -120,7 +140,7 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def captcha_ok(token: str) -> bool:
+def captcha_ok(token: str, action: str = "travel_login") -> bool:
     if os.environ.get("TRAVEL_CAPTCHA_ON", "1") == "0":
         return True
     if not token:
@@ -128,13 +148,97 @@ def captcha_ok(token: str) -> bool:
     try:
         response = http_requests.post(
             f"{CAPTCHA_URL}/verify_token",
-            json={"token": token, "action": "travel_login"},
+            json={"token": token, "action": action},
             timeout=6,
         )
         return response.status_code == 200 and bool(response.json().get("ok"))
     except (http_requests.RequestException, ValueError):
         # 验证服务异常时保持关闭，不能因为依赖不可用而绕过公网入口。
         return False
+
+
+def public_guide_payload(trip: dict, places: list, routes: list, budget: list, packing: dict, sources: list) -> dict:
+    """公开攻略白名单序列化器；未列出的源字段默认永远不公开。"""
+    public_places = []
+    for place in places:
+        city = next((name for name, keys in PUBLIC_PLACE_CITIES.items() if place.get("key") in keys), "其他")
+        public_places.append({
+            "key": place.get("key"),
+            "city": city,
+            "name": place.get("name"),
+            "coordinates": place.get("coordinates"),
+            "mapLink": place.get("mapLink"),
+            "introduction": place.get("introduction"),
+            "sourceUrl": place.get("sourceUrl"),
+            "photos": [{
+                "url": photo.get("url"), "source": photo.get("source"),
+                "title": photo.get("title"), "isOwn": False,
+            } for photo in place.get("photos", [])],
+        })
+    return {
+        "trip": {
+            "id": trip.get("id"), "title": trip.get("title"), "countries": trip.get("countries"),
+            "cities": trip.get("cities"), "travelers": trip.get("travelers"), "status": trip.get("status"),
+            "summary": trip.get("summary"), "routeSummary": trip.get("routeSummary"),
+            "roadEstimateKm": trip.get("roadEstimateKm"), "overviewStops": trip.get("overviewStops"),
+        },
+        "places": public_places,
+        "routes": [{
+            "key": route.get("key"), "label": route.get("label"), "start": route.get("start"),
+            "end": route.get("end"), "km": route.get("km"), "hours": route.get("hours"),
+            "suggestedHours": route.get("suggestedHours"), "geometry": route.get("geometry"),
+            "google": route.get("google"), "osm": route.get("osm"), "intercity": route.get("intercity"),
+        } for route in routes],
+        "budget": [{
+            "key": item.get("key"), "category": item.get("category"),
+            "planned": item.get("planned"), "note": item.get("note"),
+        } for item in budget],
+        "packing": {
+            "categories": list(packing.get("categories", [])),
+            "items": [{
+                "id": item.get("id"), "category": item.get("category"), "name": item.get("name"),
+                "detail": item.get("detail"), "shared": bool(item.get("shared")),
+            } for item in packing.get("items", [])],
+        },
+        "sources": [{"key": item.get("key"), "url": item.get("url")} for item in sources],
+        "safetyTips": [
+            "沙漠路段只走确认开放的主公路，避免夜间跨城驾驶。",
+            "大沙海只乘当地持证向导驾驶的四驱车，不把租赁车辆开入沙漠。",
+            "宗教场所遵守着装和拍摄规定，博物馆禁拍区域不举相机。",
+            "海滩和悬崖先确认风浪与开放情况，不跨围栏、不靠近湿滑边缘。",
+            "门票、签证、租车条款和道路规定都应在出发前重新核对。",
+        ],
+    }
+
+
+def public_comment_payload(row, image_ids: list[str] | None = None) -> dict:
+    """评论响应不携带邮箱等账号字段，昵称也只作为纯文本交给 React。"""
+    return {
+        "id": row["id"], "targetType": row["target_type"], "targetId": row["target_id"],
+        "parentId": row["parent_id"], "body": "评论已删除" if row["status"] == "deleted" else row["body"],
+        "status": row["status"], "createdAt": row["created_at"], "authorId": row["user_id"],
+        "authorName": row["display_name"],
+        "images": [f"/api/public/media/{media_id}" for media_id in (image_ids or [])],
+    }
+
+
+class UgcAwareSessionInterface(SecureCookieSessionInterface):
+    """UGC 是独立源，不在上面解析也不下发任何会话 cookie。
+
+    不这么做的话，用户上传的 HTML 所在的源上就会存在一条 cookie；
+    虽然沙箱 iframe 不给 allow-same-origin、读不到它，
+    但少一层状态就少一个可被利用的面。
+    """
+
+    def open_session(self, app, request):
+        if request.host.split(":", 1)[0].lower() == UGC_HOST:
+            return None
+        return super().open_session(app, request)
+
+    def save_session(self, app, session, response):
+        if request.host.split(":", 1)[0].lower() == UGC_HOST:
+            return
+        return super().save_session(app, session, response)
 
 
 def create_app() -> Flask:
@@ -153,6 +257,7 @@ def create_app() -> Flask:
     )
     # 单个分片限制在 8MB，弱网失败只重传小片，也避开反代的大请求限制。
     app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("TRAVEL_MAX_PART_BYTES", str(8 * 1024 * 1024)))
+    app.session_interface = UgcAwareSessionInterface()
     init_database()
     if os.environ.get("TRAVEL_DISABLE_WORKER") != "1":
         start_worker()
@@ -160,8 +265,20 @@ def create_app() -> Flask:
     @app.before_request
     def authentication_gate():
         path = request.path
-        public_exact = {"/login", "/api/auth/login", "/api/auth/logout", "/manifest.webmanifest", "/sw.js", "/favicon.ico"}
-        if path in public_exact or path.startswith(("/captcha/", "/assets/", "/icons/")):
+        host = request.host.split(":", 1)[0].lower()
+        if host == UGC_HOST:
+            # UGC 源只允许读取已发布 HTML；在这里返回 404，连主站路由形状也不向该源暴露。
+            if request.method == "GET" and re.fullmatch(r"/ugc/[^/]+", path):
+                g.is_ugc_origin = True
+                return None
+            return error("页面不存在", 404)
+
+        public_exact = {
+            "/", "/login", "/register", "/verify-email", "/api/auth/login", "/api/auth/logout",
+            "/api/auth/register", "/api/auth/verify-email", "/manifest.webmanifest", "/sw.js", "/favicon.ico",
+        }
+        public_prefixes = ("/guide/", "/journal/", "/post/", "/api/public/", "/captcha/", "/assets/", "/icons/")
+        if path in public_exact or path.startswith(public_prefixes):
             return None
         user_id = current_user_id()
         if not user_id:
@@ -171,18 +288,23 @@ def create_app() -> Flask:
 
         with connect() as connection:
             user = connection.execute(
-                "SELECT id, must_change_password, status FROM users WHERE id = ?", (user_id,),
+                "SELECT id, must_change_password, status, email_verified FROM users WHERE id = ?", (user_id,),
             ).fetchone()
         if not user or user["status"] != "active":
             session.clear()
             return error("账号不可用", 401) if path.startswith("/api/") else redirect("/login")
         g.user_id = user_id
         g.must_change_password = bool(user["must_change_password"])
+        g.email_verified = bool(user["email_verified"])
         change_paths = {"/change-password", "/api/auth/change-password", "/api/auth/me", "/api/auth/logout"}
         if g.must_change_password and path not in change_paths and not path.startswith(("/assets/", "/icons/")):
             if path.startswith("/api/"):
                 return jsonify({"error": "请先修改初始密码", "must_change_password": True}), 403
             return redirect("/change-password")
+
+        verified_write_prefixes = ("/api/comments", "/api/posts", "/api/uploads/")
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and path.startswith(verified_write_prefixes) and not g.email_verified:
+            return error("请先完成邮箱验证，再评论、上传或发帖", 403)
 
         match = re.match(r"^/api/trips/([^/]+)(?:/|$)", path)
         if match:
@@ -194,6 +316,20 @@ def create_app() -> Flask:
             g.trip_membership = dict(member)
             if request.method not in {"GET", "HEAD", "OPTIONS"} and not can_write(member["role"]):
                 return error("只读成员不能修改旅行", 403)
+
+        page_match = re.match(r"^/trip/([^/]+)(?:/|$)", path)
+        if page_match:
+            with connect() as connection:
+                if not membership(connection, page_match.group(1)):
+                    return error("页面不存在", 404)
+
+        if path == "/m" or path.startswith(("/m/", "/admin/moderation", "/api/moderation")):
+            with connect() as connection:
+                any_membership = connection.execute(
+                    "SELECT 1 FROM trip_members WHERE user_id = ? LIMIT 1", (user_id,),
+                ).fetchone()
+            if not any_membership:
+                return error("页面不存在", 404)
         return None
 
     @app.route("/captcha/<path:sub>", methods=["GET", "POST"])
@@ -226,6 +362,61 @@ def create_app() -> Flask:
         session["user_id"] = user["id"]
         return jsonify({"ok": True, "must_change_password": bool(user["must_change_password"])})
 
+    @app.post("/api/auth/register")
+    def register():
+        body = json_body()
+        if not captcha_ok(str(body.get("captcha_token") or body.get("captchaToken") or ""), "travel_register"):
+            return jsonify({"error": "请完成安全验证", "need_captcha": True}), 400
+        email = str(body.get("email") or "").strip().lower()
+        password = str(body.get("password") or "")
+        display_name = str(body.get("displayName") or body.get("display_name") or "").strip()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return error("请输入有效邮箱")
+        if len(password) < 10:
+            return error("密码至少 10 位")
+        if not display_name or len(display_name) > 80:
+            return error("昵称不能为空且不能超过 80 字")
+        client_ip = request.access_route[0] if request.access_route else (request.remote_addr or "unknown")
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        user_id = new_id("user")
+        with connect() as connection:
+            if not consume_rate_limit(connection, "register", client_ip, 3, 3600):
+                return error("注册过于频繁，请一小时后再试", 429)
+            if connection.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone():
+                return error("该邮箱已注册", 409)
+            connection.execute(
+                """INSERT INTO users(id, email, password_hash, display_name, must_change_password,
+                     status, email_verified) VALUES (?, ?, ?, ?, 0, 'active', 0)""",
+                (user_id, email, generate_password_hash(password), display_name),
+            )
+            connection.execute(
+                """INSERT INTO email_verification_tokens(id, user_id, token_hash, expires_at)
+                   VALUES (?, ?, ?, ?)""",
+                (new_id("verify"), user_id, token_hash, (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(timespec="seconds")),
+            )
+        base_url = os.environ.get("TRAVEL_PUBLIC_URL", "https://travel.curiosityktcat.cn").rstrip("/")
+        sent = send_verification_email(email, f"{base_url}/verify-email?token={quote(raw_token)}")
+        return jsonify({
+            "ok": True, "emailSent": sent,
+            "message": "注册成功，请查收验证邮件" if sent else "注册成功，但验证邮件暂未发出，请联系管理员重发",
+        }), 201
+
+    @app.route("/api/auth/verify-email", methods=["GET", "POST"])
+    def verify_email():
+        token = request.args.get("token", "") if request.method == "GET" else str(json_body().get("token") or "")
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with connect() as connection:
+            row = connection.execute(
+                "SELECT id, user_id, expires_at, used_at FROM email_verification_tokens WHERE token_hash = ?",
+                (token_hash,),
+            ).fetchone()
+            if not row or row["used_at"] or row["expires_at"] <= now_iso():
+                return error("验证链接无效或已过期", 400)
+            connection.execute("UPDATE users SET email_verified = 1 WHERE id = ?", (row["user_id"],))
+            connection.execute("UPDATE email_verification_tokens SET used_at = ? WHERE id = ?", (now_iso(), row["id"]))
+        return jsonify({"ok": True, "message": "邮箱验证成功"})
+
     @app.post("/api/auth/logout")
     def logout():
         session.clear()
@@ -235,7 +426,7 @@ def create_app() -> Flask:
     def me():
         with connect() as connection:
             user = connection.execute(
-                "SELECT id, email, display_name, color, must_change_password FROM users WHERE id = ?",
+                "SELECT id, email, display_name, color, must_change_password, email_verified FROM users WHERE id = ?",
                 (current_user_id(),),
             ).fetchone()
             memberships = connection.execute(
@@ -246,6 +437,7 @@ def create_app() -> Flask:
             "user": {
                 "id": user["id"], "email": user["email"], "displayName": user["display_name"],
                 "color": user["color"], "mustChangePassword": bool(user["must_change_password"]),
+                "emailVerified": bool(user["email_verified"]),
                 "memberships": [{
                     "tripId": row["trip_id"], "role": row["role"], "family": row["family"],
                     "nickname": row["nickname"], "color": row["color"],
@@ -290,9 +482,394 @@ def create_app() -> Flask:
             return error("旅行不存在", 404)
         return jsonify({name: read_json(path) for name, path in files.items()})
 
+    @app.get("/api/public/trips")
+    def public_trips_index():
+        items = read_json(DATA_DIR / "trips.json")
+        with connect() as connection:
+            visible = {row["id"] for row in connection.execute("SELECT id FROM trips WHERE guide_public = 1")}
+        return jsonify({"items": [{
+            "id": item.get("id"), "title": item.get("title"), "cover": item.get("cover"),
+            "countries": item.get("countries"), "cities": item.get("cities"),
+            "year": str(item.get("startDate", ""))[:4], "status": item.get("status"),
+            "summary": item.get("summary"), "plannedBudget": item.get("plannedBudget"),
+            "photoCount": item.get("photoCount"), "searchTerms": item.get("searchTerms"),
+        } for item in items if item.get("id") in visible]})
+
+    @app.get("/api/public/guide/<trip_id>")
+    def public_guide(trip_id: str):
+        with connect() as connection:
+            row = connection.execute("SELECT guide_public FROM trips WHERE id = ?", (trip_id,)).fetchone()
+        trip_dir = DATA_DIR / "trips" / safe_segment(trip_id, "invalid")
+        if not row or not row["guide_public"] or not trip_dir.is_dir():
+            return error("攻略不存在", 404)
+        return jsonify(public_guide_payload(
+            read_json(trip_dir / "trip.json"), read_json(trip_dir / "places.json"),
+            read_json(trip_dir / "routes.json"), read_json(trip_dir / "budget.json"),
+            read_json(trip_dir / "packing.json"), read_json(trip_dir / "sources.json"),
+        ))
+
+    @app.get("/api/public/itinerary/<trip_id>")
+    def public_itinerary(trip_id: str):
+        with connect() as connection:
+            row = connection.execute("SELECT itinerary_public FROM trips WHERE id = ?", (trip_id,)).fetchone()
+        if not row or not row["itinerary_public"]:
+            # 关闭时隐藏旅行是否存在，不能用 403 暴露状态。
+            return error("公开行程不存在", 404)
+        trip_dir = DATA_DIR / "trips" / safe_segment(trip_id, "invalid")
+        files = {name: trip_dir / f"{name}.json" for name in ("trip", "days", "places", "routes", "budget", "packing", "sources")}
+        if not all(path.is_file() for path in files.values()):
+            return error("公开行程不存在", 404)
+        return jsonify({name: read_json(path) for name, path in files.items()})
+
+    @app.patch("/api/trips/<trip_id>/visibility")
+    def update_trip_visibility(trip_id: str):
+        if g.trip_membership["role"] != "owner":
+            return error("仅旅行所有者可修改公开状态", 403)
+        body = json_body()
+        if "itineraryPublic" not in body or not isinstance(body["itineraryPublic"], bool):
+            return error("itineraryPublic 必须是布尔值")
+        with connect() as connection:
+            connection.execute(
+                "UPDATE trips SET itinerary_public = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (int(body["itineraryPublic"]), trip_id),
+            )
+        return jsonify({"ok": True, "itineraryPublic": body["itineraryPublic"]})
+
+    @app.get("/api/trips/<trip_id>/visibility")
+    def trip_visibility(trip_id: str):
+        with connect() as connection:
+            row = connection.execute(
+                "SELECT guide_public, itinerary_public FROM trips WHERE id = ?", (trip_id,),
+            ).fetchone()
+        if not row:
+            return error("旅行不存在", 404)
+        return jsonify({"guidePublic": bool(row["guide_public"]), "itineraryPublic": bool(row["itinerary_public"])})
+
     @app.get("/api/health")
     def health():
         return jsonify({"ok": True})
+
+    @app.get("/api/public/comments")
+    def public_comments():
+        target_type = request.args.get("targetType", "")
+        target_id = request.args.get("targetId", "")
+        if target_type not in {"guide", "journal", "post"} or not target_id:
+            return error("评论目标不合法")
+        with connect() as connection:
+            if target_type == "guide":
+                target_visible = connection.execute("SELECT 1 FROM trips WHERE id = ? AND guide_public = 1", (target_id,)).fetchone()
+            elif target_type == "post":
+                target_visible = connection.execute("SELECT 1 FROM posts WHERE id = ? AND status = 'published'", (target_id,)).fetchone()
+            else:
+                journal = connection.execute(
+                    "SELECT trip_id, visibility FROM journal_entries WHERE id = ? AND status = 'confirmed'", (target_id,),
+                ).fetchone()
+                target_visible = journal and (
+                    journal["visibility"] == "public" or
+                    (journal["visibility"] == "members" and current_user_id() and membership(connection, journal["trip_id"]))
+                )
+            if not target_visible:
+                return error("评论目标不存在", 404)
+            rows = connection.execute(
+                """SELECT c.*, u.display_name FROM comments c JOIN users u ON u.id = c.user_id
+                   WHERE c.target_type = ? AND c.target_id = ? AND c.status IN ('published', 'deleted')
+                   ORDER BY c.created_at, c.id LIMIT 300""",
+                (target_type, target_id),
+            ).fetchall()
+            payloads = []
+            for row in rows:
+                image_ids = [image["media_id"] for image in connection.execute(
+                    "SELECT media_id FROM comment_images WHERE comment_id = ? ORDER BY sort_order, id", (row["id"],),
+                ).fetchall()] if row["status"] == "published" else []
+                payloads.append(public_comment_payload(row, image_ids))
+        return jsonify({"items": payloads})
+
+    @app.get("/api/public/media/<media_id>")
+    def public_media(media_id: str):
+        with connect() as connection:
+            row = connection.execute(
+                """SELECT m.original_path, m.original_filename, m.mime_type
+                   FROM media_assets m
+                   WHERE m.id = ? AND m.status = 'verified' AND m.mime_type != 'text/html'
+                     AND (EXISTS (
+                       SELECT 1 FROM comment_images ci JOIN comments c ON c.id = ci.comment_id
+                       WHERE ci.media_id = m.id AND c.status = 'published'
+                     ) OR EXISTS (
+                       SELECT 1 FROM posts p WHERE p.cover_media_id = m.id AND p.status = 'published'
+                     ))""", (media_id,),
+            ).fetchone()
+        if not row:
+            return error("媒体不存在", 404)
+        location, value = storage.resolve(row["original_path"])
+        if location != "local" or not value:
+            return error("媒体不存在", 404)
+        response = send_file(value, mimetype=row["mime_type"], download_name=row["original_filename"])
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.post("/api/comments")
+    def create_comment():
+        body = json_body()
+        target_type = str(body.get("targetType") or "")
+        target_id = str(body.get("targetId") or "")
+        content = str(body.get("body") or "").strip()
+        parent_id = str(body.get("parentId") or "") or None
+        image_ids = body.get("imageIds") if isinstance(body.get("imageIds"), list) else []
+        if target_type not in {"guide", "journal", "post"} or not target_id or not content or len(content) > 5000:
+            return error("评论目标、正文或长度不合法")
+        client_ip = request.access_route[0] if request.access_route else (request.remote_addr or "unknown")
+        with connect() as connection:
+            if not consume_rate_limit(connection, "comment", client_ip, 5, 60):
+                return error("评论过于频繁，请稍后再试", 429)
+            target_exists = (
+                connection.execute("SELECT 1 FROM trips WHERE id = ? AND guide_public = 1", (target_id,)).fetchone()
+                if target_type == "guide" else
+                connection.execute("SELECT 1 FROM journal_entries WHERE id = ? AND status = 'confirmed'", (target_id,)).fetchone()
+                if target_type == "journal" else
+                connection.execute("SELECT 1 FROM posts WHERE id = ? AND status = 'published'", (target_id,)).fetchone()
+            )
+            if not target_exists:
+                return error("评论目标不存在", 404)
+            if parent_id and not connection.execute(
+                "SELECT 1 FROM comments WHERE id = ? AND target_type = ? AND target_id = ?",
+                (parent_id, target_type, target_id),
+            ).fetchone():
+                return error("回复的评论不存在", 404)
+            comment_id = new_id("comment")
+            connection.execute(
+                """INSERT INTO comments(id, target_type, target_id, parent_id, user_id, body, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (comment_id, target_type, target_id, parent_id, current_user_id(), content, now_iso()),
+            )
+            attached_image_ids = []
+            for order, media_id in enumerate(image_ids[:9]):
+                asset = connection.execute(
+                    "SELECT id FROM media_assets WHERE id = ? AND owner_id = ? AND status = 'verified'",
+                    (str(media_id), current_user_id()),
+                ).fetchone()
+                if asset:
+                    attached_image_ids.append(asset["id"])
+                    connection.execute(
+                        "INSERT INTO comment_images(id, comment_id, media_id, sort_order) VALUES (?, ?, ?, ?)",
+                        (new_id("comment_image"), comment_id, asset["id"], order),
+                    )
+            row = connection.execute(
+                """SELECT c.*, u.display_name FROM comments c JOIN users u ON u.id = c.user_id
+                   WHERE c.id = ?""", (comment_id,),
+            ).fetchone()
+        return jsonify(public_comment_payload(row, attached_image_ids)), 201
+
+    @app.patch("/api/comments/<comment_id>")
+    def moderate_comment(comment_id: str):
+        body = json_body()
+        status = str(body.get("status") or "")
+        if status not in {"hidden", "deleted"}:
+            return error("只能隐藏或删除评论")
+        with connect() as connection:
+            row = connection.execute("SELECT * FROM comments WHERE id = ?", (comment_id,)).fetchone()
+            if not row:
+                return error("评论不存在", 404)
+            is_author_delete = row["user_id"] == current_user_id() and status == "deleted"
+            is_member = connection.execute(
+                "SELECT 1 FROM trip_members WHERE user_id = ? AND role IN ('owner', 'member') LIMIT 1",
+                (current_user_id(),),
+            ).fetchone()
+            if not is_author_delete and not is_member:
+                return error("没有管理这条评论的权限", 403)
+            connection.execute("UPDATE comments SET status = ? WHERE id = ?", (status, comment_id))
+        return jsonify({"ok": True, "status": status})
+
+    @app.post("/api/uploads/html")
+    def upload_html():
+        uploaded = request.files.get("file")
+        if not uploaded:
+            return error("请选择 HTML 文件")
+        filename = Path(uploaded.filename or "").name
+        if Path(filename).suffix.lower() not in {".html", ".htm"}:
+            return error("只允许上传 .html 或 .htm 文件")
+        content = uploaded.stream.read(HTML_MAX_BYTES + 1)
+        if len(content) > HTML_MAX_BYTES:
+            return error("HTML 文件不能超过 2MB", 413)
+        asset_id = new_id("media")
+        rel_path = f"ugc/{asset_id}/{safe_segment(filename, 'index.html')}"
+        checksum = hashlib.sha256(content).hexdigest()
+        with connect() as connection:
+            if not ensure_trip(connection, "2026-egypt"):
+                return error("基础旅行数据尚未初始化", 503)
+        storage.save(io.BytesIO(content), rel_path)
+        try:
+            with connect() as connection:
+                connection.execute(
+                    """INSERT INTO media_assets(
+                         id, client_id, trip_id, owner_id, source_device, source_type, original_filename,
+                         original_path, uploaded_at, checksum, mime_type, file_size, upload_part_size,
+                         upload_parts_json, status)
+                       VALUES (?, ?, '2026-egypt', ?, 'web', 'phone', ?, ?, ?, ?, 'text/html', ?, ?, '[]', 'verified')""",
+                    (asset_id, new_id("upload"), current_user_id(), filename, rel_path, now_iso(), checksum,
+                     len(content), max(1, len(content))),
+                )
+        except Exception:
+            # 数据库写失败时移除刚保存的孤儿文件，避免无记录内容长期占用存储。
+            storage.delete(rel_path)
+            raise
+        return jsonify({"id": asset_id, "filename": filename, "mimeType": "text/html", "fileSize": len(content)}), 201
+
+    @app.post("/api/posts")
+    def create_post():
+        body = json_body()
+        title = str(body.get("title") or "").strip()
+        kind = str(body.get("kind") or "markdown")
+        body_md = str(body.get("bodyMd") or "") if kind == "markdown" else None
+        html_asset_id = str(body.get("htmlAssetId") or "") if kind == "html" else None
+        if not title or len(title) > 160 or kind not in {"markdown", "html"}:
+            return error("帖子标题或类型不合法")
+        if (kind == "markdown" and not body_md.strip()) or (kind == "html" and not html_asset_id):
+            return error("帖子正文不能为空")
+        with connect() as connection:
+            if not consume_rate_limit(connection, "post", current_user_id(), 10, 86400):
+                return error("今天发帖已达上限，请明天再试", 429)
+            is_member = bool(connection.execute(
+                "SELECT 1 FROM trip_members WHERE user_id = ? AND role IN ('owner', 'member') LIMIT 1",
+                (current_user_id(),),
+            ).fetchone())
+            published_count = connection.execute(
+                "SELECT COUNT(*) FROM posts WHERE author_id = ? AND status = 'published'", (current_user_id(),),
+            ).fetchone()[0]
+            if html_asset_id and not connection.execute(
+                """SELECT 1 FROM media_assets WHERE id = ? AND owner_id = ? AND mime_type = 'text/html'
+                   AND status = 'verified'""", (html_asset_id, current_user_id()),
+            ).fetchone():
+                return error("HTML 文件不存在", 404)
+            status = "published" if is_member or published_count >= 3 else "pending"
+            post_id = new_id("post")
+            created_at = now_iso()
+            connection.execute(
+                """INSERT INTO posts(id, author_id, title, kind, body_md, html_asset_id, cover_media_id,
+                     status, ai_assisted, created_at, published_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (post_id, current_user_id(), title, kind, body_md, html_asset_id,
+                 body.get("coverMediaId"), status, int(bool(body.get("aiAssisted"))), created_at,
+                 created_at if status == "published" else None),
+            )
+        return jsonify({"id": post_id, "status": status}), 201
+
+    @app.get("/api/public/posts")
+    def public_posts():
+        with connect() as connection:
+            rows = connection.execute(
+                """SELECT p.id, p.title, p.kind, p.ai_assisted, p.created_at, p.published_at,
+                          u.display_name AS author_name
+                   FROM posts p JOIN users u ON u.id = p.author_id
+                   WHERE p.status = 'published' ORDER BY p.published_at DESC LIMIT 100""",
+            ).fetchall()
+        return jsonify({"items": [{
+            "id": row["id"], "title": row["title"], "kind": row["kind"],
+            "aiAssisted": bool(row["ai_assisted"]), "createdAt": row["created_at"],
+            "publishedAt": row["published_at"], "authorName": row["author_name"],
+        } for row in rows]})
+
+    @app.get("/api/public/posts/<post_id>")
+    def public_post(post_id: str):
+        with connect() as connection:
+            row = connection.execute(
+                """SELECT p.*, u.display_name AS author_name FROM posts p JOIN users u ON u.id = p.author_id
+                   WHERE p.id = ? AND p.status = 'published'""", (post_id,),
+            ).fetchone()
+        if not row:
+            return error("帖子不存在", 404)
+        return jsonify({
+            "id": row["id"], "title": row["title"], "kind": row["kind"], "bodyMd": row["body_md"],
+            "htmlUrl": f"https://{UGC_HOST}/ugc/{row['id']}" if row["kind"] == "html" else None,
+            "aiAssisted": bool(row["ai_assisted"]), "authorName": row["author_name"],
+            "publishedAt": row["published_at"],
+        })
+
+    @app.get("/api/public/journals/<journal_id>")
+    def public_journal(journal_id: str):
+        with connect() as connection:
+            row = connection.execute(
+                """SELECT id, trip_id, title, content, visibility, published_at
+                   FROM journal_entries WHERE id = ? AND status = 'confirmed'""", (journal_id,),
+            ).fetchone()
+            allowed = bool(row and row["visibility"] == "public")
+            if row and row["visibility"] == "members" and current_user_id():
+                allowed = bool(membership(connection, row["trip_id"]))
+        if not row or not allowed:
+            return error("游记不存在", 404)
+        return jsonify({
+            "id": row["id"], "title": row["title"], "content": row["content"],
+            "visibility": row["visibility"], "publishedAt": row["published_at"],
+        })
+
+    @app.get("/api/public/journals")
+    def public_journals():
+        with connect() as connection:
+            rows = connection.execute(
+                """SELECT id, title, published_at FROM journal_entries
+                   WHERE status = 'confirmed' AND visibility = 'public'
+                   ORDER BY published_at DESC, updated_at DESC LIMIT 100""",
+            ).fetchall()
+        return jsonify({"items": [dict(row) for row in rows]})
+
+    @app.get("/api/me/activity")
+    def my_activity():
+        with connect() as connection:
+            comments = connection.execute(
+                """SELECT id, target_type, target_id, body, status, created_at FROM comments
+                   WHERE user_id = ? ORDER BY created_at DESC LIMIT 100""", (current_user_id(),),
+            ).fetchall()
+            posts = connection.execute(
+                """SELECT id, title, kind, status, reject_reason, created_at, published_at FROM posts
+                   WHERE author_id = ? ORDER BY created_at DESC LIMIT 100""", (current_user_id(),),
+            ).fetchall()
+        return jsonify({"comments": [dict(row) for row in comments], "posts": [dict(row) for row in posts]})
+
+    @app.get("/api/moderation/posts")
+    def moderation_posts():
+        with connect() as connection:
+            rows = connection.execute(
+                """SELECT p.id, p.title, p.kind, p.created_at, u.display_name AS author_name
+                   FROM posts p JOIN users u ON u.id = p.author_id
+                   WHERE p.status = 'pending' ORDER BY p.created_at""",
+            ).fetchall()
+        return jsonify({"items": [dict(row) for row in rows]})
+
+    @app.patch("/api/moderation/posts/<post_id>")
+    def moderate_post(post_id: str):
+        body = json_body()
+        decision = str(body.get("decision") or "")
+        reason = str(body.get("reason") or "").strip()
+        if decision not in {"approve", "reject"} or (decision == "reject" and not reason):
+            return error("审核决定或驳回理由不完整")
+        status = "published" if decision == "approve" else "rejected"
+        with connect() as connection:
+            updated = connection.execute(
+                """UPDATE posts SET status = ?, reject_reason = ?, published_at = ?
+                   WHERE id = ? AND status = 'pending'""",
+                (status, reason or None, now_iso() if status == "published" else None, post_id),
+            ).rowcount
+        if not updated:
+            return error("待审帖子不存在", 404)
+        return jsonify({"ok": True, "status": status})
+
+    @app.post("/api/posts/ai-draft")
+    def ai_post_draft():
+        prompt = str(json_body().get("prompt") or "").strip()
+        if not prompt:
+            return error("请先描述想写的内容")
+        gateway = os.environ.get("TRAVEL_LLM_URL", "http://172.1.14.12:8600").rstrip("/")
+        try:
+            response = http_requests.post(
+                f"{gateway}/v1/chat/completions",
+                json={"messages": [{"role": "user", "content": f"请写一篇中文旅行帖子 Markdown 草稿：{prompt}"}]},
+                timeout=30,
+            )
+            response.raise_for_status()
+            draft = response.json()["choices"][0]["message"]["content"]
+        except (http_requests.RequestException, KeyError, IndexError, TypeError, ValueError):
+            return error("AI 草稿服务暂不可用", 502)
+        # 这里只返回编辑器内容，不创建 posts 记录，确保 AI 永远不能绕过人工发布按钮。
+        return jsonify({"draft": str(draft), "aiAssisted": True})
 
     @app.post("/api/uploads/init")
     def init_upload():
@@ -321,15 +898,27 @@ def create_app() -> Flask:
         trip_id = str(body["tripId"])
         client_id = str(body["clientId"])
         source_type = str(body.get("sourceType") or "phone")
+        purpose = str(body.get("purpose") or "trip")
         if source_type not in {"phone", "camera"}:
             return error("sourceType 只能是 phone 或 camera")
+        if purpose not in {"trip", "comment", "post-cover"}:
+            return error("上传用途不合法")
+        if purpose in {"comment", "post-cover"} and str(body["mimeType"]).lower() not in {
+            "image/jpeg", "image/png", "image/webp", "image/gif",
+        }:
+            # SVG 和 HTML 即使放进 img 通常不会执行，但被直接打开时可能回到主站源，公开配图只收栅格格式。
+            return error("公开配图只支持 JPEG、PNG、WebP 或 GIF")
         upload_id = new_id("media")
-        rel_path = f"trips/{safe_segment(trip_id, 'trip')}/{date}/{person}/{device}/{safe_segment(original_filename, 'upload.bin')}"
+        rel_path = (
+            f"trips/{safe_segment(trip_id, 'trip')}/{date}/{person}/{device}/{safe_segment(original_filename, 'upload.bin')}"
+            if purpose == "trip"
+            else f"users/{safe_segment(current_user_id(), 'user')}/{purpose}/{upload_id}/{safe_segment(original_filename, 'upload.bin')}"
+        )
         with connect() as connection:
             member = membership(connection, trip_id)
-            if not member:
+            if purpose == "trip" and not member:
                 return error("旅行不存在", 404)
-            if not can_write(member["role"]):
+            if purpose == "trip" and not can_write(member["role"]):
                 return error("只读成员不能上传媒体", 403)
             existing = connection.execute("SELECT * FROM media_assets WHERE client_id = ?", (client_id,)).fetchone()
             if existing:
@@ -341,12 +930,13 @@ def create_app() -> Flask:
             day = find_day(connection, trip_id, occurred_at)
             connection.execute(
                 """INSERT INTO media_assets(
-                     id, client_id, trip_id, day_id, source_device, source_type, original_filename,
+                     id, client_id, trip_id, day_id, owner_id, source_device, source_type, original_filename,
                      original_path, taken_at, latitude, longitude, location_name, checksum, mime_type,
                      file_size, is_raw, sensitive, upload_part_size)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     upload_id, client_id, trip_id, day["id"] if day else None,
+                    current_user_id(),
                     str(body.get("device") or "unknown-device"), source_type,
                     original_filename, rel_path, occurred_at, body.get("latitude"), body.get("longitude"),
                     body.get("locationName"), checksum, str(body["mimeType"]), file_size,
@@ -363,9 +953,10 @@ def create_app() -> Flask:
             if not row:
                 return error("上传任务不存在", 404)
             member = membership(connection, row["trip_id"])
-            if not member:
+            owns_upload = row["owner_id"] == current_user_id()
+            if not owns_upload and not member:
                 return error("上传任务不存在", 404)
-            if not can_write(member["role"]):
+            if not owns_upload and not can_write(member["role"]):
                 return error("只读成员不能上传媒体", 403)
             if row["status"] == "verified":
                 return jsonify(media_payload(row, current_user_id()))
@@ -393,9 +984,10 @@ def create_app() -> Flask:
             if not row:
                 return error("上传任务不存在", 404)
             member = membership(connection, row["trip_id"])
-            if not member:
+            owns_upload = row["owner_id"] == current_user_id()
+            if not owns_upload and not member:
                 return error("上传任务不存在", 404)
-            if not can_write(member["role"]):
+            if not owns_upload and not can_write(member["role"]):
                 return error("只读成员不能上传媒体", 403)
             if row["status"] == "verified":
                 return jsonify(media_payload(row, current_user_id()))
@@ -404,23 +996,35 @@ def create_app() -> Flask:
             missing = sorted(set(range(part_count)) - received)
             if missing:
                 return error(f"仍缺少分片：{missing}", 409)
-            target_existed = storage.exists(row["original_path"])
+            target_path = row["original_path"]
+            target_existed = storage.exists(target_path)
+            if target_existed:
+                # 同名同内容＝重复上传，直接认已存在的那份（去重）；
+                # 同名不同内容＝相机换卡后文件名重头计数这类情况，
+                # 改存到带哈希后缀的新路径，绝不覆盖已校验的原件。
+                existing_size, existing_digest = storage.checksum(target_path)
+                if existing_digest != row["checksum"]:
+                    stem, dot, suffix = target_path.rpartition(".")
+                    if not dot:
+                        stem, suffix = target_path, ""
+                    target_path = f"{stem}-{row['checksum'][:8]}{dot}{suffix}"
+                    target_existed = storage.exists(target_path)
             try:
                 if target_existed:
-                    size, digest = storage.checksum(row["original_path"])
+                    size, digest = storage.checksum(target_path)
                 else:
-                    size, digest = storage.assemble_parts(upload_id, part_count, row["original_path"])
+                    size, digest = storage.assemble_parts(upload_id, part_count, target_path)
             except (FileNotFoundError, FileExistsError, ValueError) as exc:
                 return error(str(exc), 409)
             if size != row["file_size"] or digest != row["checksum"]:
-                # 同目录同名但内容不同只能报冲突，绝不能为新上传删除已经校验过的原件。
+                # 走到这里说明传上来的内容本身就和声明的 sha256 对不上，是坏包。
                 if not target_existed:
-                    storage.delete(row["original_path"])
+                    storage.delete(target_path)
                 connection.execute("UPDATE media_assets SET status = 'failed' WHERE id = ?", (upload_id,))
-                return error("目标已有不同文件，或整文件 sha256 校验失败", 409 if target_existed else 422)
+                return error("整文件 sha256 校验失败", 422)
             connection.execute(
-                "UPDATE media_assets SET status = 'verified', uploaded_at = ? WHERE id = ?",
-                (now_iso(), upload_id),
+                "UPDATE media_assets SET status = 'verified', uploaded_at = ?, original_path = ? WHERE id = ?",
+                (now_iso(), target_path, upload_id),
             )
             storage.cleanup_parts(upload_id)
             verified = connection.execute("SELECT * FROM media_assets WHERE id = ?", (upload_id,)).fetchone()
@@ -700,6 +1304,36 @@ def create_app() -> Flask:
             ).fetchall()
         return jsonify({"items": [dict(row) for row in rows]})
 
+    @app.get("/ugc/<post_id>")
+    def ugc_post(post_id: str):
+        if not getattr(g, "is_ugc_origin", False):
+            return error("页面不存在", 404)
+        with connect() as connection:
+            row = connection.execute(
+                """SELECT m.original_path FROM posts p JOIN media_assets m ON m.id = p.html_asset_id
+                   WHERE p.id = ? AND p.kind = 'html' AND p.status = 'published'
+                     AND m.status = 'verified' AND m.mime_type = 'text/html'""",
+                (post_id,),
+            ).fetchone()
+        if not row:
+            return error("页面不存在", 404)
+        location, value = storage.resolve(row["original_path"])
+        if location != "local" or not value:
+            return error("页面不存在", 404)
+        response = send_file(value, mimetype="text/html")
+        response.headers["Content-Type"] = "text/html; charset=utf-8"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; "
+            "script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com; "
+            "style-src 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://fonts.googleapis.com; "
+            "img-src * data: blob:; font-src https://fonts.gstatic.com data:; "
+            "connect-src 'none'; form-action 'none'; "
+            "frame-ancestors https://travel.curiosityktcat.cn; base-uri 'none';"
+        )
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
     @app.patch("/api/trips/<trip_id>/members/<user_id>")
     def update_member(trip_id: str, user_id: str):
         if g.trip_membership["role"] != "owner":
@@ -759,7 +1393,14 @@ def create_app() -> Flask:
 
     @app.get("/")
     @app.get("/login")
+    @app.get("/register")
+    @app.get("/verify-email")
     @app.get("/change-password")
+    @app.get("/guide/<path:subpath>")
+    @app.get("/journal/<path:subpath>")
+    @app.get("/post/<path:subpath>")
+    @app.get("/me")
+    @app.get("/admin/moderation")
     @app.get("/trip/<path:subpath>")
     @app.get("/m")
     @app.get("/m/<path:subpath>")
@@ -767,6 +1408,29 @@ def create_app() -> Flask:
         index = DIST_DIR / "index.html"
         if not index.is_file():
             return error("前端尚未构建", 503)
+        guide_match = re.fullmatch(r"/guide/([^/]+)", request.path)
+        if guide_match:
+            trip_id = guide_match.group(1)
+            trip_dir = DATA_DIR / "trips" / safe_segment(trip_id, "invalid")
+            with connect() as connection:
+                visible = connection.execute(
+                    "SELECT guide_public FROM trips WHERE id = ?", (trip_id,),
+                ).fetchone()
+            if not visible or not visible["guide_public"] or not trip_dir.is_dir():
+                return error("攻略不存在", 404)
+            payload = public_guide_payload(
+                read_json(trip_dir / "trip.json"), read_json(trip_dir / "places.json"),
+                read_json(trip_dir / "routes.json"), read_json(trip_dir / "budget.json"),
+                read_json(trip_dir / "packing.json"), read_json(trip_dir / "sources.json"),
+            )
+            # curl 验收和禁用 JS 的浏览器也能读到景点名；注入内容仍来自同一个白名单序列化器。
+            serialized = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
+            html = index.read_text(encoding="utf-8").replace(
+                "</head>", f'<script type="application/json" id="public-guide-data">{serialized}</script></head>',
+            )
+            response = Response(html, content_type="text/html; charset=utf-8")
+            response.headers["Cache-Control"] = "no-store"
+            return response
         response = send_file(index)
         response.headers["Cache-Control"] = "no-store"
         return response

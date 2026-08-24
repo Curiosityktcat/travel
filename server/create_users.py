@@ -54,8 +54,8 @@ def create_people(path: Path) -> None:
             password = initial_password()
             user_id = f"user_{uuid.uuid4().hex}"
             connection.execute(
-                """INSERT INTO users(id, email, password_hash, display_name, color, must_change_password, status)
-                   VALUES (?, ?, ?, ?, ?, 1, 'active')""",
+                """INSERT INTO users(id, email, password_hash, display_name, color, must_change_password,
+                     status, email_verified) VALUES (?, ?, ?, ?, ?, 1, 'active', 1)""",
                 (user_id, email, generate_password_hash(password), display_name, color),
             )
             connection.execute(

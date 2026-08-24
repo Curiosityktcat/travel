@@ -1,5 +1,5 @@
 """第二阶段A验收：幂等键、分片断点续传、收件箱、actual 接口、目录不可列。"""
-import hashlib, json, os, sqlite3, subprocess, sys, urllib.request, urllib.error, uuid
+import hashlib, http.cookiejar, json, os, sqlite3, subprocess, sys, urllib.request, urllib.error, uuid
 
 BASE = "http://127.0.0.1:1591"
 DB = "/home/huangxb/travel/server/travel.db"
@@ -12,6 +12,10 @@ def check(name, ok, detail=""):
     results.append((name, ok, detail))
 
 
+_cj = http.cookiejar.CookieJar()
+_op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cj))
+
+
 def req(path, data=None, method=None, headers=None, raw=False):
     h = dict(headers or {})
     body = None
@@ -22,7 +26,7 @@ def req(path, data=None, method=None, headers=None, raw=False):
     r = urllib.request.Request(BASE + path, data=body, headers=h,
                                method=method or ("POST" if data is not None else "GET"))
     try:
-        with urllib.request.urlopen(r, timeout=60) as resp:
+        with _op.open(r, timeout=60) as resp:
             return resp.status, resp.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -30,6 +34,23 @@ def req(path, data=None, method=None, headers=None, raw=False):
 
 def count(table, where=""):
     return sqlite3.connect(DB).execute(f"select count(*) from {table} {where}").fetchone()[0]
+
+
+# 0. 先登录（闸门收紧后 captures/uploads 都要成员身份）
+EMAIL = os.environ["TEST_OWNER_EMAIL"]
+PW = os.environ["TEST_PW"]
+TMP_PW = "P2aProbe2026!x"
+st, b = req("/api/auth/login", {"email": EMAIL, "password": PW})
+check("登录成功", st == 200, f"HTTP{st} {b[:120]}")
+st, b = req("/api/auth/change-password", {"currentPassword": PW, "newPassword": TMP_PW})
+check("改初始密码以继续", st == 200, f"HTTP{st} {b[:120]}")
+
+
+def restore_password():
+    req("/api/auth/change-password", {"currentPassword": TMP_PW, "newPassword": PW})
+    c = sqlite3.connect(DB)
+    c.execute("update users set must_change_password=1 where email=?", (EMAIL,))
+    c.commit()
 
 
 # 1. 幂等键
@@ -57,7 +78,7 @@ blob = os.urandom(SIZE)
 full_sha = hashlib.sha256(blob).hexdigest()
 st, b = req("/api/uploads/init", {
     "clientId": str(uuid.uuid4()), "tripId": TRIP,
-    "filename": "test20mb.bin", "fileSize": SIZE, "sha256": full_sha,
+    "filename": f"test20mb-{full_sha[:8]}.bin", "fileSize": SIZE, "sha256": full_sha,
     "mimeType": "application/octet-stream",
     "takenAt": "2026-11-06T10:00:00+03:00",
     "person": "tester", "device": "pytest", "sourceType": "phone",
@@ -117,6 +138,8 @@ check("媒体目录不可列", st >= 400, f"HTTP{st}")
 out = subprocess.run(["grep", "-rnE", r"sk-[A-Za-z0-9]{10,}",
                       "/home/huangxb/travel/server/"], capture_output=True, text=True).stdout
 check("server/ 无硬编码密钥", not out.strip(), out[:200])
+
+restore_password()
 
 print("\n=== 第二阶段A 验收 ===")
 for n, ok, d in results:

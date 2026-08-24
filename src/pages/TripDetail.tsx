@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BudgetTable } from '../components/BudgetTable'
 import { DayCard } from '../components/DayCard'
@@ -22,6 +22,14 @@ export function TripDetail() {
   const { user } = useAuth()
   const actual = useActual(tripId)
   const [view, setView] = useState<DayView>('plan')
+  const [itineraryPublic, setItineraryPublic] = useState(false)
+  const isOwner = user?.memberships.find((item) => item.tripId === tripId)?.role === 'owner'
+  useEffect(() => {
+    if (!isOwner) return
+    void fetch(`/api/trips/${encodeURIComponent(tripId)}/visibility`).then(async (response) => {
+      if (response.ok) setItineraryPublic((await response.json() as { itineraryPublic: boolean }).itineraryPublic)
+    })
+  }, [isOwner, tripId])
   if (loading) return <main className="shell missing-trip"><p>正在加载行程…</p></main>
   if (!data) return <main className="shell missing-trip"><h1>没有找到这次旅行</h1><Link to="/">返回旅行首页</Link></main>
 
@@ -34,11 +42,12 @@ export function TripDetail() {
 
   return <>
     <header className="detail-hero"><div className="shell">
-      <nav className="detail-nav"><Link to="/">← 全部旅行</Link><div>{user?.memberships.find((item) => item.tripId === tripId)?.role === 'owner' && <Link to={`/trip/${tripId}/members`}>成员</Link>}<a href="#summary">总结</a><a href="#budget">预算</a><a href="#rental">租车</a><a href="#route-map">地图</a><a href="#days">行程</a><a href="#packing">物资</a></div></nav>
+      <nav className="detail-nav"><Link to="/member-trips">← 成员旅行</Link><div>{isOwner && <Link to={`/trip/${tripId}/members`}>成员</Link>}<a href="#summary">总结</a><a href="#budget">预算</a><a href="#rental">租车</a><a href="#route-map">地图</a><a href="#days">行程</a><a href="#packing">物资</a></div></nav>
       <div className="detail-title"><div><p className="eyebrow">{formatDateRange(trip.startDate, trip.endDate)} · {trip.travelers} 人</p><h1>{trip.title}</h1><p>{trip.summary}</p></div><aside><small>路线</small><strong>{trip.routeSummary}</strong></aside></div>
       <div className="hero-metrics"><div><small>旅行天数</small><b>{tripDays(trip.startDate, trip.endDate)} 天 / {tripDays(trip.startDate, trip.endDate) - 1} 晚</b></div><div><small>国家</small><b>{trip.countries.join(' · ')}</b></div><div><small>公路里程</small><b>约 {formatKm(trip.roadEstimateKm ?? intercityRoutes.reduce((sum, route) => sum + route.km, 0))}</b></div><div><small>旅行状态</small><b>计划中</b></div></div>
     </div></header>
     <main className="shell detail-main">
+      {isOwner && <label className="visibility-switch"><input type="checkbox" checked={itineraryPublic} onChange={(event) => { const next = event.target.checked; if (next && !window.confirm('公开后任何人都能看到具体日期、航班和住宿。确定要公开完整行程吗？')) return; void fetch(`/api/trips/${encodeURIComponent(tripId)}/visibility`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ itineraryPublic: next }) }).then((response) => { if (response.ok) setItineraryPublic(next) }) }} /><span><b>把行程转为公开</b><small>公开后任何人都能看到具体日期、航班和住宿</small></span></label>}
       <TripSummary trip={trip} />
       <BudgetTable tripId={trip.id} travelers={trip.travelers} items={budget} />
       <section className="section" id="rental"><div className="section-heading"><div><span className="section-kicker">03</span><h2>租车方案</h2></div><p>租车预算 ¥8,000；油费、路桥和停车另计</p></div><div className="rental-grid">{rentalNotes.map((note, index) => <article key={note.title}><span>{index === 0 ? '推荐 · 两段租车' : '备选 · 单车到底'}</span><h3>{note.title}</h3><p>{note.body.replace(note.title, '').replace(index === 0 ? '推荐 · 两段租车' : '备选 · 单车到底', '').trim()}</p></article>)}</div></section>
