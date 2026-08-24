@@ -1,0 +1,24 @@
+[Unit]
+Description=旅行攻略与游记站点（Flask 统一入口，托管前端 + API + UGC 隔离源）
+After=network.target
+
+[Service]
+Type=simple
+User=huangxb
+WorkingDirectory=/home/huangxb/travel
+Environment=PATH=/home/huangxb/travel/.venv/bin:/home/huangxb/.local/bin:/usr/local/bin:/usr/bin:/bin
+# SECRET_KEY / SMTP / 媒体根目录都在这个文件里（600，已 gitignore）
+EnvironmentFile=/home/huangxb/travel/.env
+# 前端构建产物由 Flask 托管，所以只有这一个进程对外；
+# 改了前端要先 npm run build 再 restart。
+ExecStart=/home/huangxb/travel/.venv/bin/gunicorn \
+  --workers 3 --threads 4 --timeout 120 \
+  --bind 0.0.0.0:1591 \
+  --access-logfile - --error-logfile - \
+  "server.app:app"
+Restart=on-failure
+RestartSec=3
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
