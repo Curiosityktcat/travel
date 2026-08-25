@@ -193,7 +193,23 @@
         "text": "私家沙滩便服情侣照，之后只休息。"
       }
     ],
-    "places": []
+    "places": [],
+    "accommodation": {
+      "bookingId": "booking_8a82588799ae4f49a1f0db8f66906a76",
+      "title": "赫尔格达测试酒店",
+      "kind": "hotel",
+      "fields": {
+        "name": "赫尔格达测试酒店",
+        "address": "Sheraton Rd, Hurghada",
+        "checkIn": "2026-11-10",
+        "checkOut": "2026-11-12",
+        "roomType": "海景双床",
+        "rooms": 2,
+        "confirmationNo": "TESTCONF123456",
+        "amount": 2380,
+        "currency": "CNY"
+      }
+    }
   },
   {
     "dayNumber": 7,
@@ -223,7 +239,23 @@
     ],
     "places": [
       "orange"
-    ]
+    ],
+    "accommodation": {
+      "bookingId": "booking_8a82588799ae4f49a1f0db8f66906a76",
+      "title": "赫尔格达测试酒店",
+      "kind": "hotel",
+      "fields": {
+        "name": "赫尔格达测试酒店",
+        "address": "Sheraton Rd, Hurghada",
+        "checkIn": "2026-11-10",
+        "checkOut": "2026-11-12",
+        "roomType": "海景双床",
+        "rooms": 2,
+        "confirmationNo": "TESTCONF123456",
+        "amount": 2380,
+        "currency": "CNY"
+      }
+    }
   },
   {
     "dayNumber": 8,
