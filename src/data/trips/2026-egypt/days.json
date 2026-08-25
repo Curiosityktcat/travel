@@ -419,6 +419,18 @@
     "dayNumber": 14,
     "date": "2026-11-25",
     "weekday": "周三",
+    "city": "卢克索",
+    "title": "临时加的一天",
+    "summary": "",
+    "badge": "新增日",
+    "tip": "",
+    "plannedTimeline": [],
+    "places": []
+  },
+  {
+    "dayNumber": 15,
+    "date": "2026-11-26",
+    "weekday": "周四",
     "city": "开罗",
     "title": "卡纳克晨光 → 飞开罗",
     "summary": "06:00 入园；下午还车、飞开罗。",
@@ -451,9 +463,9 @@
     ]
   },
   {
-    "dayNumber": 15,
-    "date": "2026-11-26",
-    "weekday": "周四",
+    "dayNumber": 16,
+    "date": "2026-11-27",
+    "weekday": "周五",
     "city": "开罗",
     "title": "开罗 → 锡瓦｜沿北线进绿洲",
     "summary": "导航约 736 km / 8.2h；06:00 出发，实际按 9.5–10h。",
@@ -480,9 +492,9 @@
     "places": []
   },
   {
-    "dayNumber": 16,
-    "date": "2026-11-27",
-    "weekday": "周五",
+    "dayNumber": 17,
+    "date": "2026-11-28",
+    "weekday": "周六",
     "city": "锡瓦",
     "title": "锡瓦盐湖 → 大沙海日落",
     "summary": "盐湖、4×4、沙丘和星空。",
@@ -516,9 +528,9 @@
     ]
   },
   {
-    "dayNumber": 17,
-    "date": "2026-11-28",
-    "weekday": "周六",
+    "dayNumber": 18,
+    "date": "2026-11-29",
+    "weekday": "周日",
     "city": "马特鲁",
     "title": "沙利古堡 / 死者之山 → 马特鲁",
     "summary": "上午绿洲遗址；14:00 前离开，约 308 km / 3.8h。",
@@ -547,9 +559,9 @@
     ]
   },
   {
-    "dayNumber": 18,
-    "date": "2026-11-29",
-    "weekday": "周日",
+    "dayNumber": 19,
+    "date": "2026-11-30",
+    "weekday": "周一",
     "city": "马特鲁",
     "title": "Ageeba 悬崖海滩",
     "summary": "上午拍海景，午后休息。",
@@ -577,9 +589,9 @@
     ]
   },
   {
-    "dayNumber": 19,
-    "date": "2026-11-30",
-    "weekday": "周一",
+    "dayNumber": 20,
+    "date": "2026-12-01",
+    "weekday": "周二",
     "city": "马特鲁",
     "title": "克里奥帕特拉海滩 → 休整",
     "summary": "海岸、海鲜、洗衣。",
@@ -607,9 +619,9 @@
     ]
   },
   {
-    "dayNumber": 20,
-    "date": "2026-12-01",
-    "weekday": "周二",
+    "dayNumber": 21,
+    "date": "2026-12-02",
+    "weekday": "周三",
     "city": "马特鲁",
     "title": "马特鲁 → 亚历山大",
     "summary": "上午自由活动；13:00 出发，约 288 km / 3.8h。",
@@ -636,9 +648,9 @@
     "places": []
   },
   {
-    "dayNumber": 21,
-    "date": "2026-12-02",
-    "weekday": "周三",
+    "dayNumber": 22,
+    "date": "2026-12-03",
+    "weekday": "周四",
     "city": "开罗",
     "title": "凯特贝城堡 / 图书馆 → 开罗",
     "summary": "上午亚历山大精华；14:00 出发，约 220 km / 2.4h。",
@@ -673,9 +685,9 @@
     ]
   },
   {
-    "dayNumber": 22,
-    "date": "2026-12-03",
-    "weekday": "周四",
+    "dayNumber": 23,
+    "date": "2026-12-04",
+    "weekday": "周五",
     "city": "开罗",
     "title": "吉萨金字塔群",
     "summary": "先全景，后狮身人面像。",
@@ -708,9 +720,9 @@
     ]
   },
   {
-    "dayNumber": 23,
-    "date": "2026-12-04",
-    "weekday": "周五",
+    "dayNumber": 24,
+    "date": "2026-12-05",
+    "weekday": "周六",
     "city": "开罗",
     "title": "GEM → NMEC",
     "summary": "上午现代博物馆空间，下午文明史与皇家木乃伊厅。",
@@ -739,9 +751,9 @@
     ]
   },
   {
-    "dayNumber": 24,
-    "date": "2026-12-05",
-    "weekday": "周六",
+    "dayNumber": 25,
+    "date": "2026-12-06",
+    "weekday": "周日",
     "city": "开罗",
     "title": "CFC / 哈利利市场 → 打包还车准备",
     "summary": "购物二选一为主；16:00 前回酒店称重与整理。",
@@ -769,9 +781,9 @@
     ]
   },
   {
-    "dayNumber": 25,
-    "date": "2026-12-06",
-    "weekday": "周日",
+    "dayNumber": 26,
+    "date": "2026-12-07",
+    "weekday": "周一",
     "city": "开罗",
     "title": "开罗机场还车 → 回国",
     "summary": "10:00 抵达 CAI T2，还车后办理 13:05 航班。",
