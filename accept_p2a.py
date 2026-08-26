@@ -1,7 +1,7 @@
 """第二阶段A验收：幂等键、分片断点续传、收件箱、actual 接口、目录不可列。"""
 import hashlib, http.cookiejar, json, os, sqlite3, subprocess, sys, urllib.request, urllib.error, uuid
 
-BASE = "http://127.0.0.1:1591"
+BASE = os.environ.get("TRAVEL_API_BASE", "http://127.0.0.1:1592")
 DB = "/home/huangxb/travel/server/travel.db"
 TRIP = "2026-egypt"
 VERIFIED_WHERE = "where status = 'verified'"

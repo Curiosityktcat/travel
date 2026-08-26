@@ -1,8 +1,9 @@
 """旅行站点第一阶段验收：真浏览器跑一遍，逐条对任务书第 7 节的验收标准。"""
 import sys, json
+import os
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:1590"
+BASE = os.environ.get("TRAVEL_API_BASE", "http://127.0.0.1:1591")
 errors, results = [], []
 
 def check(name, ok, detail=""):
@@ -14,13 +15,32 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     console_errors = []
 
+    # 成员行程页现在要登录：先用接口拿会话，再把 cookie 灌进浏览器上下文。
+    import json as _json, urllib.request as _u, http.cookiejar as _cj
+    _jar = _cj.CookieJar()
+    _op = _u.build_opener(_u.HTTPCookieProcessor(_jar))
+    _req = _u.Request(BASE + "/api/auth/login",
+                      data=_json.dumps({"email": os.environ["TEST_OWNER_EMAIL"],
+                                        "password": os.environ["TEST_PW"]}).encode(),
+                      headers={"Content-Type": "application/json"}, method="POST")
+    _op.open(_req, timeout=20)
+    # 首登强制改密会把任何页面都重定向到 /change-password，先过掉这一关
+    _TMP = "TravelUiProbe2026!x"
+    _op.open(_u.Request(BASE + "/api/auth/change-password",
+                        data=_json.dumps({"currentPassword": os.environ["TEST_PW"],
+                                          "newPassword": _TMP}).encode(),
+                        headers={"Content-Type": "application/json"}, method="POST"), timeout=20)
+    _cookies = [{"name": c.name, "value": c.value, "domain": "127.0.0.1",
+                 "path": "/", "httpOnly": False, "secure": False} for c in _jar]
+
     # ---------- 桌面 1440 ----------
     page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.context.add_cookies(_cookies)
     page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: console_errors.append(f"pageerror: {e}"))
 
-    page.goto(BASE, wait_until="networkidle")
-    cards = page.locator(".trip-card, [class*=trip-card]").count()
+    page.goto(BASE + "/", wait_until="networkidle")
+    cards = page.locator(".trip-card, .public-guide-card, [class*=trip-card]").count()
     check("首页有旅行卡片", cards >= 1, f"找到 {cards} 张")
     body_text = page.inner_text("body")
     check("首页显示旅行名称", "埃及" in body_text, body_text[:120])
@@ -114,6 +134,7 @@ with sync_playwright() as p:
 
     # ---------- 手机 390 ----------
     m = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    m.context.add_cookies(_cookies)
     m.on("pageerror", lambda e: console_errors.append(f"mobile pageerror: {e}"))
     m.goto(f"{BASE}/trip/2026-egypt", wait_until="networkidle")
     m.wait_for_timeout(1500)
@@ -136,6 +157,19 @@ with sync_playwright() as p:
           [e for e in console_errors if "pageerror" in e][:3])
 
     browser.close()
+
+# 复原密码并重新置上首登改密标记，不把账号留在测试态
+try:
+    _op.open(_u.Request(BASE + "/api/auth/change-password",
+                        data=_json.dumps({"currentPassword": _TMP,
+                                          "newPassword": os.environ["TEST_PW"]}).encode(),
+                        headers={"Content-Type": "application/json"}, method="POST"), timeout=20)
+    import sqlite3 as _sq
+    _c = _sq.connect("/home/huangxb/travel/server/travel.db")
+    _c.execute("update users set must_change_password=1 where email=?", (os.environ["TEST_OWNER_EMAIL"],))
+    _c.commit()
+except Exception as _e:
+    print("复原密码失败：", _e)
 
 print("\n=== 验收结果 ===")
 for name, ok, detail in results:

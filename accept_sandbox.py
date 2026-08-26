@@ -1,7 +1,7 @@
 """HTML 沙箱端到端验收：真的传一个会偷 cookie 的 HTML 上去，验隔离是否生效。"""
 import io, json, os, sqlite3, sys, urllib.request, urllib.error, http.cookiejar, uuid
 
-BASE = "http://127.0.0.1:1591"
+BASE = os.environ.get("TRAVEL_API_BASE", "http://127.0.0.1:1592")
 DB = "/home/huangxb/travel/server/travel.db"
 UGC_HOST = "ugc.curiosityktcat.cn"
 MAIN_HOST = "travel.curiosityktcat.cn"

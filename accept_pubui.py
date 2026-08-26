@@ -1,8 +1,9 @@
 """公开区浏览器验收：不登录能看到什么、看不到什么。"""
 import re, sys
+import os
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:1591"
+BASE = os.environ.get("TRAVEL_API_BASE", "http://127.0.0.1:1591")
 out = []
 def check(n, ok, d=""): out.append((n, ok, d))
 

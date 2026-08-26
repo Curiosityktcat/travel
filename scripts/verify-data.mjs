@@ -18,9 +18,14 @@ const [trip, days, places, routes, budget, packing, sources] = await Promise.all
   readJson('budget.json'), readJson('packing.json'), readJson('sources.json'),
 ])
 
+const startDate = new Date(`${trip.startDate}T00:00:00Z`)
+const endDate = new Date(`${trip.endDate}T00:00:00Z`)
+const expectedDayCount = Math.round((endDate - startDate) / 86_400_000) + 1
+
 const counts = [
   ['行程段 chapters', trip.chapters.length, 5],
-  ['天 days', days.length, 25],
+  // 行程现在允许增删天，数量必须由 trip.json 的首尾日期推导，不能继续写死 25。
+  ['天 days', days.length, expectedDayCount],
   ['时间卡 slots 合计', days.reduce((sum, day) => sum + day.plannedTimeline.length, 0), 84],
   ['景点 places', places.length, 32],
   ['景点照片合计', places.reduce((sum, place) => sum + place.photos.length, 0), 35],
@@ -38,6 +43,13 @@ const counts = [
 for (const [label, actual, expected] of counts) assert(actual === expected, `${label}：预期 ${expected}，实际 ${actual}`)
 assert(places.every((place) => Array.isArray(place.coordinates) && place.coordinates.length === 2), '存在缺少坐标的景点')
 assert(routes.every((route) => Array.isArray(route.geometry) && route.geometry.length > 1), '存在 geometry 长度不足的路线')
+assert(days[0]?.date === trip.startDate, '第一天日期与 trip.json 的 startDate 不一致')
+assert(days.at(-1)?.date === trip.endDate, '最后一天日期与 trip.json 的 endDate 不一致')
+assert(days.every((day, index) => {
+  const expected = new Date(startDate)
+  expected.setUTCDate(expected.getUTCDate() + index)
+  return day.dayNumber === index + 1 && day.date === expected.toISOString().slice(0, 10)
+}), 'dayNumber 或日期不是从起始日连续递增')
 
 const total = budget.reduce((sum, item) => sum + item.planned, 0)
 assert(total === 65404, `预算合计应为 65404，实际为 ${total}`)

@@ -5,12 +5,17 @@ from __future__ import annotations
 import json
 import hashlib
 import io
+import fcntl
+import logging
 import math
 import os
 import re
 import secrets
+import subprocess
+import tempfile
 import uuid
-from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -39,6 +44,17 @@ DATA_DIR = ROOT / "src" / "data"
 CAPTCHA_URL = os.environ.get("CAPTCHA_URL", "http://127.0.0.1:3060")
 UGC_HOST = os.environ.get("TRAVEL_UGC_HOST", "ugc.curiosityktcat.cn").lower()
 HTML_MAX_BYTES = 2 * 1024 * 1024
+BOOKING_MAX_BYTES = 10 * 1024 * 1024
+BOOKING_KINDS = {"hotel", "flight", "train", "car", "ticket", "other"}
+WEEKDAYS = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+LOGGER = logging.getLogger(__name__)
+
+BOOKING_EXTRACTION_PROMPT = """你是旅行订单字段抽取器。请只返回一个 JSON 对象，不要 Markdown，不要解释。
+kind 只能是 hotel、flight、train、car、ticket、other。
+酒店 fields 可含 name、address、checkIn、checkOut、roomType、rooms、confirmationNo、amount、currency、breakfast、cancelPolicy、phone、guestNames。
+航班 fields 可含 flightNo、departAirport、arriveAirport、departAt、arriveAt、pnr、passengers。
+confidence 必须是逐字段 0 到 1 的置信度对象，warnings 必须是字符串数组。
+读不出来或原文没有的字段一律填 null，不许猜测、不许用常识补全。日期尽量用 ISO 8601；只有原文明确提供年份时才填写年份。"""
 
 # 这里按城市列出景点，不从逐日行程生成公开结构，避免一次重构把日期关系也带出去。
 PUBLIC_PLACE_CITIES = {
@@ -138,6 +154,209 @@ def can_write(role: str) -> bool:
 
 def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def parse_iso_date(value: object, field: str = "日期") -> date:
+    try:
+        return date.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        raise ValueError(f"{field} 必须是 YYYY-MM-DD") from None
+
+
+def day_payload_date(value: date) -> tuple[str, str]:
+    return value.isoformat(), WEEKDAYS[value.weekday()]
+
+
+def trip_data_dir(trip_id: str) -> Path:
+    return DATA_DIR / "trips" / safe_segment(trip_id, "invalid")
+
+
+@contextmanager
+def locked_trip_files(trip_id: str):
+    """同一次编辑锁住整趟旅行，避免两个成员各自读到旧版本后互相覆盖。"""
+    directory = trip_data_dir(trip_id)
+    if not directory.is_dir():
+        raise FileNotFoundError("旅行不存在")
+    # 锁文件放到系统临时目录，避免产品的 `git add 行程目录` 把运行时锁误提交进历史。
+    lock_path = Path(tempfile.gettempdir()) / f"travel-trip-{safe_segment(trip_id, 'invalid')}.lock"
+    with lock_path.open("a+", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield directory
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def atomic_write_json(path: Path, value: object) -> None:
+    """临时文件与目标放在同一目录，os.replace 才能保证替换不会跨文件系统失去原子性。"""
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(f"{json.dumps(value, ensure_ascii=False, indent=2)}\n", encoding="utf-8")
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def editor_identity(connection) -> tuple[str, str]:
+    user = connection.execute(
+        "SELECT email, display_name FROM users WHERE id = ?", (current_user_id(),),
+    ).fetchone()
+    member = getattr(g, "trip_membership", {}) or {}
+    nickname = str(member.get("nickname") or (user["display_name"] if user else "旅行成员"))
+    email = str(user["email"] if user and user["email"] else "travel-editor@localhost")
+    return nickname.replace("\n", " ")[:80], email.replace("\n", " ")[:200]
+
+
+def git_commit_trip(trip_id: str, summary: str, nickname: str, email: str) -> tuple[str | None, str | None]:
+    """自动提交只是历史的增强副本；没有差异等普通失败不应让已经落盘的编辑变成接口失败。"""
+    relative = f"src/data/trips/{safe_segment(trip_id, 'invalid')}/"
+    try:
+        added = subprocess.run(
+            ["git", "-c", "core.quotepath=false", "add", relative], cwd=ROOT,
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        if added.returncode:
+            LOGGER.error("行程自动 git add 失败：%s", added.stderr.strip())
+            return None, added.stderr.strip()
+        committed = subprocess.run(
+            ["git", "-c", "core.quotepath=false", "-c", f"user.name={nickname}",
+             "-c", f"user.email={email}", "commit", "-m", f"行程编辑：{summary}"],
+            cwd=ROOT, capture_output=True, text=True, timeout=30, check=False,
+        )
+        if committed.returncode:
+            message = (committed.stderr or committed.stdout).strip()
+            LOGGER.error("行程自动提交失败：%s", message)
+            return None, message
+        revision = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True,
+            timeout=5, check=False,
+        )
+        return revision.stdout.strip() or None, None
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOGGER.exception("行程自动提交无法执行")
+        return None, str(exc)
+
+
+def record_edit(connection, trip_id: str, action: str, summary: str, detail: dict, git_commit: str | None) -> None:
+    connection.execute(
+        """INSERT INTO trip_edits(id, trip_id, user_id, action, summary, detail_json, git_commit, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (new_id("edit"), trip_id, current_user_id(), action, summary,
+         json.dumps(detail, ensure_ascii=False), git_commit, now_iso()),
+    )
+
+
+def refresh_chapters(trip: dict, days: list[dict]) -> None:
+    """章节仍用于现有页面分组，增删天后同步编号和显示范围才能避免页面漏掉新的一天。"""
+    by_number = {item["dayNumber"]: item for item in days}
+    for chapter in trip.get("chapters", []):
+        numbers = [number for number in chapter.get("dayNumbers", []) if number in by_number]
+        chapter["dayNumbers"] = numbers
+        if numbers:
+            first = by_number[numbers[0]]["date"][5:].replace("-", ".")
+            last = by_number[numbers[-1]]["date"][5:].replace("-", ".")
+            chapter["range"] = f"{first}—{last}"
+
+
+def booking_dates(row) -> list[str]:
+    fields = json.loads(row["fields_json"])
+    if row["kind"] == "hotel" and row["start_date"] and row["end_date"]:
+        start = parse_iso_date(row["start_date"])
+        end = parse_iso_date(row["end_date"])
+        return [(start + timedelta(days=offset)).isoformat() for offset in range(max(0, (end - start).days))]
+    value = row["start_date"] or str(fields.get("departAt") or "")[:10]
+    return [value] if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value or "") else []
+
+
+def booking_conflicts(connection, trip_id: str, days: list[dict], previous_days: list[dict] | None = None) -> list[dict]:
+    matches = {item["date"]: item["dayNumber"] for item in days}
+    previous_matches = {item["date"]: item["dayNumber"] for item in (previous_days or [])}
+    conflicts = []
+    for row in connection.execute("SELECT * FROM bookings WHERE trip_id = ? ORDER BY created_at", (trip_id,)):
+        fields = json.loads(row["fields_json"])
+        for booked_date in booking_dates(row):
+            now_day = matches.get(booked_date)
+            old_day = previous_matches.get(booked_date)
+            if previous_days is None or now_day != old_day:
+                date_text = booked_date[5:].replace("-", "/")
+                message = (f"这项订单订的是 {date_text}，平移后行程里没有这一天了" if now_day is None
+                           else f"这项订单订的是 {date_text}，调整后落在第 {now_day} 天")
+                conflicts.append({
+                    "bookingId": row["id"], "type": row["kind"], "name": row["title"],
+                    "bookedDate": booked_date, "nowMatchesDay": now_day, "message": message,
+                })
+    return conflicts
+
+
+def redact_booking_text(text: str) -> str:
+    """先遮住边界更明确的号码，再处理银行卡；顺序相反会把身份证拆成残片而留下敏感信息。"""
+    masked = re.sub(r"(?<![0-9Xx])\d{17}[0-9Xx](?![0-9Xx])", "****", text)
+    masked = re.sub(r"(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]{7,8}(?![A-Za-z0-9])", "****", masked)
+    masked = re.sub(r"(?<!\d)1[3-9]\d{9}(?!\d)", "****", masked)
+    masked = re.sub(r"(?<!\d)\d{13,19}(?!\d)", "****", masked)
+    return masked
+
+
+def ocr_image(content: bytes, filename: str, mime_type: str) -> str:
+    response = http_requests.post(
+        "http://127.0.0.1:8118/ocr",
+        files={"file": (filename, content, mime_type)}, timeout=30,
+    )
+    response.raise_for_status()
+    payload = response.json()
+    if isinstance(payload, dict):
+        for key in ("text", "ocrText", "result"):
+            if isinstance(payload.get(key), str):
+                return payload[key]
+        if isinstance(payload.get("data"), dict) and isinstance(payload["data"].get("text"), str):
+            return payload["data"]["text"]
+    raise ValueError("OCR 返回中没有文本")
+
+
+def extract_pdf_text(content: bytes) -> str:
+    """优先读文字层，既快又避免把清晰文字再识别错；空文字层才逐页转图。"""
+    with tempfile.TemporaryDirectory(prefix="travel-booking-") as directory:
+        pdf_path = Path(directory) / "order.pdf"
+        text_path = Path(directory) / "order.txt"
+        pdf_path.write_bytes(content)
+        try:
+            converted = subprocess.run(
+                ["/usr/bin/pdftotext", "-layout", str(pdf_path), str(text_path)],
+                capture_output=True, text=True, timeout=30, check=False,
+            )
+            if converted.returncode == 0 and text_path.is_file():
+                text = text_path.read_text(encoding="utf-8", errors="replace").strip()
+                if text:
+                    return text
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        prefix = Path(directory) / "page"
+        try:
+            rendered = subprocess.run(
+                ["pdftoppm", "-png", "-r", "180", str(pdf_path), str(prefix)],
+                capture_output=True, text=True, timeout=60, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise ValueError("PDF 没有文字层，且本机无法转成图片") from exc
+        if rendered.returncode:
+            raise ValueError("PDF 没有可读取的文字层")
+        pages = []
+        for page in sorted(Path(directory).glob("page-*.png")):
+            pages.append(ocr_image(page.read_bytes(), page.name, "image/png"))
+        if not pages:
+            raise ValueError("PDF 中没有识别到可读页面")
+        return "\n\n".join(pages)
+
+
+def parse_llm_json(content: str) -> dict:
+    cleaned = content.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned, flags=re.IGNORECASE)
+    payload = json.loads(cleaned)
+    if not isinstance(payload, dict):
+        raise ValueError("LLM 没有返回 JSON 对象")
+    return payload
 
 
 def captcha_ok(token: str, action: str = "travel_login") -> bool:
@@ -256,7 +475,8 @@ def create_app() -> Flask:
         PERMANENT_SESSION_LIFETIME=timedelta(days=30),
     )
     # 单个分片限制在 8MB，弱网失败只重传小片，也避开反代的大请求限制。
-    app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("TRAVEL_MAX_PART_BYTES", str(8 * 1024 * 1024)))
+    # 订单接口允许 10MB；分片接口仍由自身的 part_size 控制在 4MB，不能让全局 8MB 提前拒绝合法 PDF。
+    app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("TRAVEL_MAX_REQUEST_BYTES", str(11 * 1024 * 1024)))
     app.session_interface = UgcAwareSessionInterface()
     init_database()
     if os.environ.get("TRAVEL_DISABLE_WORKER") != "1":
@@ -482,6 +702,450 @@ def create_app() -> Flask:
             return error("旅行不存在", 404)
         return jsonify({name: read_json(path) for name, path in files.items()})
 
+    @app.post("/api/trips/<trip_id>/shift-dates")
+    def shift_trip_dates(trip_id: str):
+        body = json_body()
+        if ("days" in body) == ("newStartDate" in body):
+            return error("days 与 newStartDate 必须且只能填写一个")
+        try:
+            with locked_trip_files(trip_id) as directory:
+                trip = read_json(directory / "trip.json")
+                original_days = read_json(directory / "days.json")
+                old_start = parse_iso_date(trip.get("startDate"), "行程开始日期")
+                if "days" in body:
+                    if isinstance(body["days"], bool):
+                        raise ValueError("days 必须是整数")
+                    delta_days = int(body["days"])
+                    if delta_days != body["days"]:
+                        raise ValueError("days 必须是整数")
+                else:
+                    delta_days = (parse_iso_date(body["newStartDate"], "新开始日期") - old_start).days
+                if abs(delta_days) > 3660:
+                    raise ValueError("单次平移不能超过 3660 天")
+                shifted_days = []
+                for item in original_days:
+                    shifted = dict(item)
+                    shifted_date = parse_iso_date(item["date"]) + timedelta(days=delta_days)
+                    shifted["date"], shifted["weekday"] = day_payload_date(shifted_date)
+                    shifted_days.append(shifted)
+                new_start = old_start + timedelta(days=delta_days)
+                new_end = parse_iso_date(trip.get("endDate"), "行程结束日期") + timedelta(days=delta_days)
+                with connect() as connection:
+                    conflicts = booking_conflicts(connection, trip_id, shifted_days, original_days)
+                response = {
+                    "shifted": len(shifted_days), "days": shifted_days,
+                    "newStart": new_start.isoformat(), "newEnd": new_end.isoformat(),
+                    "conflicts": conflicts, "weekdayChanged": delta_days % 7 != 0,
+                }
+                if request.args.get("dryRun") == "1":
+                    return jsonify(response)
+                trip["startDate"] = new_start.isoformat()
+                trip["endDate"] = new_end.isoformat()
+                refresh_chapters(trip, shifted_days)
+                atomic_write_json(directory / "days.json", shifted_days)
+                atomic_write_json(directory / "trip.json", trip)
+            sign = "+" if delta_days >= 0 else ""
+            summary = f"整体平移 {sign}{delta_days} 天（{old_start:%m/%d}→{new_start:%m/%d}）"
+            with connect() as connection:
+                nickname, email = editor_identity(connection)
+            commit, commit_error = git_commit_trip(trip_id, summary, nickname, email)
+            with connect() as connection:
+                record_edit(connection, trip_id, "shift_dates", summary, {
+                    "days": delta_days, "oldStart": old_start.isoformat(), "newStart": new_start.isoformat(),
+                    "changedDays": len(shifted_days), "gitError": commit_error,
+                }, commit)
+            response.update({"gitCommit": commit, "gitError": commit_error})
+            return jsonify(response)
+        except (ValueError, FileNotFoundError) as exc:
+            return error(str(exc), 404 if isinstance(exc, FileNotFoundError) else 400)
+
+    @app.patch("/api/trips/<trip_id>/days/<int:day_number>")
+    def update_trip_day(trip_id: str, day_number: int):
+        body = json_body()
+        forbidden_fields = {"date", "weekday", "dayNumber"} & body.keys()
+        if forbidden_fields:
+            return error(f"不允许直接修改：{', '.join(sorted(forbidden_fields))}")
+        allowed = {"city", "title", "summary", "badge", "tip", "plannedTimeline", "places", "accommodation", "transport"}
+        unknown = set(body) - allowed
+        if unknown:
+            return error(f"不支持修改：{', '.join(sorted(unknown))}")
+        try:
+            with locked_trip_files(trip_id) as directory:
+                days = read_json(directory / "days.json")
+                day = next((item for item in days if item.get("dayNumber") == day_number), None)
+                if not day:
+                    return error("这一天不存在", 404)
+                before = {key: day.get(key) for key in body}
+                if "places" in body:
+                    if not isinstance(body["places"], list) or not all(isinstance(key, str) for key in body["places"]):
+                        return error("places 必须是景点 key 数组")
+                    known = {item.get("key") for item in read_json(directory / "places.json")}
+                    missing = [key for key in body["places"] if key not in known]
+                    if missing:
+                        return error(f"景点不存在：{', '.join(missing)}")
+                if "plannedTimeline" in body:
+                    if not isinstance(body["plannedTimeline"], list):
+                        return error("plannedTimeline 必须是数组")
+                    timeline = []
+                    for index, slot in enumerate(body["plannedTimeline"]):
+                        if not isinstance(slot, dict) or not isinstance(slot.get("time"), str) or not isinstance(slot.get("text"), str):
+                            return error(f"第 {index + 1} 张时间卡缺少 time 或 text")
+                        timeline.append({"order": index + 1, "time": slot["time"], "text": slot["text"]})
+                    body = {**body, "plannedTimeline": timeline}
+                day.update(body)
+                atomic_write_json(directory / "days.json", days)
+            summary = f"修改第 {day_number} 天：{day['title']}"
+            with connect() as connection:
+                nickname, email = editor_identity(connection)
+            commit, commit_error = git_commit_trip(trip_id, summary, nickname, email)
+            with connect() as connection:
+                record_edit(connection, trip_id, "update_day", summary, {
+                    "dayNumber": day_number, "before": before,
+                    "after": {key: day.get(key) for key in body}, "gitError": commit_error,
+                }, commit)
+            return jsonify({"day": day, "gitCommit": commit, "gitError": commit_error})
+        except FileNotFoundError as exc:
+            return error(str(exc), 404)
+
+    @app.post("/api/trips/<trip_id>/days")
+    def add_trip_day(trip_id: str):
+        body = json_body()
+        try:
+            after = int(body.get("afterDayNumber"))
+        except (TypeError, ValueError):
+            return error("afterDayNumber 必须是整数")
+        city = str(body.get("city") or "").strip()
+        title = str(body.get("title") or "").strip()
+        if not city or not title:
+            return error("city 和 title 不能为空")
+        try:
+            with locked_trip_files(trip_id) as directory:
+                trip = read_json(directory / "trip.json")
+                original_days = read_json(directory / "days.json")
+                anchor = next((item for item in original_days if item.get("dayNumber") == after), None)
+                if not anchor:
+                    return error("插入位置不存在", 404)
+                insert_date = parse_iso_date(anchor["date"]) + timedelta(days=1)
+                new_days = []
+                inserted = None
+                for item in original_days:
+                    if item["dayNumber"] <= after:
+                        new_days.append(dict(item))
+                        continue
+                    shifted = dict(item)
+                    shifted["dayNumber"] += 1
+                    shifted_date = parse_iso_date(item["date"]) + timedelta(days=1)
+                    shifted["date"], shifted["weekday"] = day_payload_date(shifted_date)
+                    if inserted is None:
+                        inserted = {
+                            "dayNumber": after + 1, "date": insert_date.isoformat(),
+                            "weekday": WEEKDAYS[insert_date.weekday()], "city": city, "title": title,
+                            "summary": "", "badge": "新增日", "tip": "", "plannedTimeline": [], "places": [],
+                        }
+                        new_days.append(inserted)
+                    new_days.append(shifted)
+                if inserted is None:
+                    inserted = {
+                        "dayNumber": after + 1, "date": insert_date.isoformat(),
+                        "weekday": WEEKDAYS[insert_date.weekday()], "city": city, "title": title,
+                        "summary": "", "badge": "新增日", "tip": "", "plannedTimeline": [], "places": [],
+                    }
+                    new_days.append(inserted)
+                # 新一天归入锚点所在章节，后续章节编号随整体顺延。
+                for chapter in trip.get("chapters", []):
+                    numbers = chapter.get("dayNumbers", [])
+                    chapter["dayNumbers"] = [number + 1 if number > after else number for number in numbers]
+                    if after in numbers:
+                        position = chapter["dayNumbers"].index(after) + 1
+                        chapter["dayNumbers"].insert(position, after + 1)
+                trip["endDate"] = (parse_iso_date(trip["endDate"]) + timedelta(days=1)).isoformat()
+                refresh_chapters(trip, new_days)
+                with connect() as connection:
+                    conflicts = booking_conflicts(connection, trip_id, new_days, original_days)
+                atomic_write_json(directory / "days.json", new_days)
+                atomic_write_json(directory / "trip.json", trip)
+            summary = f"在第 {after} 天后新增一天：{title}"
+            with connect() as connection:
+                nickname, email = editor_identity(connection)
+            commit, commit_error = git_commit_trip(trip_id, summary, nickname, email)
+            with connect() as connection:
+                record_edit(connection, trip_id, "add_day", summary, {
+                    "afterDayNumber": after, "changedDays": len(original_days) - after,
+                    "gitError": commit_error,
+                }, commit)
+            return jsonify({"day": inserted, "total": len(new_days), "newEnd": trip["endDate"], "conflicts": conflicts, "gitCommit": commit, "gitError": commit_error}), 201
+        except (ValueError, FileNotFoundError) as exc:
+            return error(str(exc), 404 if isinstance(exc, FileNotFoundError) else 400)
+
+    @app.delete("/api/trips/<trip_id>/days/<int:day_number>")
+    def delete_trip_day(trip_id: str, day_number: int):
+        try:
+            with locked_trip_files(trip_id) as directory:
+                trip = read_json(directory / "trip.json")
+                original_days = read_json(directory / "days.json")
+                removed = next((item for item in original_days if item.get("dayNumber") == day_number), None)
+                if not removed:
+                    return error("这一天不存在", 404)
+                if len(original_days) <= 1:
+                    return error("行程至少保留一天")
+                new_days = []
+                for item in original_days:
+                    if item["dayNumber"] == day_number:
+                        continue
+                    shifted = dict(item)
+                    if item["dayNumber"] > day_number:
+                        shifted["dayNumber"] -= 1
+                        shifted_date = parse_iso_date(item["date"]) - timedelta(days=1)
+                        shifted["date"], shifted["weekday"] = day_payload_date(shifted_date)
+                    new_days.append(shifted)
+                for chapter in trip.get("chapters", []):
+                    chapter["dayNumbers"] = [
+                        number - 1 if number > day_number else number
+                        for number in chapter.get("dayNumbers", []) if number != day_number
+                    ]
+                trip["endDate"] = (parse_iso_date(trip["endDate"]) - timedelta(days=1)).isoformat()
+                refresh_chapters(trip, new_days)
+                with connect() as connection:
+                    conflicts = booking_conflicts(connection, trip_id, new_days, original_days)
+                atomic_write_json(directory / "days.json", new_days)
+                atomic_write_json(directory / "trip.json", trip)
+            summary = f"删除第 {day_number} 天：{removed['title']}"
+            with connect() as connection:
+                nickname, email = editor_identity(connection)
+            commit, commit_error = git_commit_trip(trip_id, summary, nickname, email)
+            with connect() as connection:
+                record_edit(connection, trip_id, "delete_day", summary, {
+                    "removed": removed, "changedDays": len(original_days) - day_number,
+                    "gitError": commit_error,
+                }, commit)
+            return jsonify({"deleted": day_number, "total": len(new_days), "newEnd": trip["endDate"], "conflicts": conflicts, "gitCommit": commit, "gitError": commit_error})
+        except (ValueError, FileNotFoundError) as exc:
+            return error(str(exc), 404 if isinstance(exc, FileNotFoundError) else 400)
+
+    @app.get("/api/trips/<trip_id>/edits")
+    def trip_edits(trip_id: str):
+        try:
+            page = max(1, int(request.args.get("page", "1")))
+            page_size = min(100, max(1, int(request.args.get("pageSize", "20"))))
+        except ValueError:
+            return error("分页参数必须是整数")
+        with connect() as connection:
+            total = connection.execute("SELECT COUNT(*) FROM trip_edits WHERE trip_id = ?", (trip_id,)).fetchone()[0]
+            rows = connection.execute(
+                """SELECT e.*, u.display_name, tm.nickname
+                   FROM trip_edits e JOIN users u ON u.id = e.user_id
+                   LEFT JOIN trip_members tm ON tm.trip_id = e.trip_id AND tm.user_id = e.user_id
+                   WHERE e.trip_id = ? ORDER BY e.created_at DESC, e.id DESC LIMIT ? OFFSET ?""",
+                (trip_id, page_size, (page - 1) * page_size),
+            ).fetchall()
+        return jsonify({"items": [{
+            "id": row["id"], "action": row["action"], "summary": row["summary"],
+            "detail": json.loads(row["detail_json"] or "{}"), "gitCommit": row["git_commit"],
+            "createdAt": row["created_at"], "editor": row["nickname"] or row["display_name"],
+        } for row in rows], "page": page, "pageSize": page_size, "total": total})
+
+    @app.post("/api/trips/<trip_id>/bookings/parse")
+    def parse_booking(trip_id: str):
+        uploaded = request.files.get("file")
+        if not uploaded:
+            return error("请上传订单文件")
+        filename = Path(uploaded.filename or "").name
+        extension = Path(filename).suffix.lower()
+        mime_types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".pdf": "application/pdf"}
+        if extension not in mime_types:
+            return error("只支持 jpg、png、webp 或 pdf")
+        content = uploaded.stream.read(BOOKING_MAX_BYTES + 1)
+        if len(content) > BOOKING_MAX_BYTES:
+            return error("订单文件不能超过 10MB", 413)
+        if not content:
+            return error("订单文件为空")
+        asset_id = new_id("media")
+        safe_name = safe_segment(filename, f"order{extension}")
+        rel_path = f"bookings/{safe_segment(trip_id, 'trip')}/{asset_id}/{safe_name}"
+        digest = hashlib.sha256(content).hexdigest()
+        try:
+            storage.save(io.BytesIO(content), rel_path)
+            with connect() as connection:
+                connection.execute(
+                    """INSERT INTO media_assets(
+                         id, client_id, trip_id, owner_id, source_device, source_type, original_filename,
+                         original_path, uploaded_at, checksum, mime_type, file_size, sensitive,
+                         upload_part_size, upload_parts_json, status)
+                       VALUES (?, ?, ?, ?, 'booking-import', 'phone', ?, ?, ?, ?, ?, ?, 1, ?, '[]', 'verified')""",
+                    (asset_id, new_id("booking-upload"), trip_id, current_user_id(), filename, rel_path,
+                     now_iso(), digest, mime_types[extension], len(content), min(len(content), 4 * 1024 * 1024)),
+                )
+            raw_text = extract_pdf_text(content) if extension == ".pdf" else ocr_image(content, filename, mime_types[extension])
+            masked_text = redact_booking_text(raw_text)
+            gateway = os.environ.get("TRAVEL_LLM_URL", "http://127.0.0.1:8600").rstrip("/")
+            llm_response = http_requests.post(
+                f"{gateway}/v1/chat/completions",
+                json={
+                    "model": os.environ.get("TRAVEL_BOOKING_LLM_PROVIDER", "DeepSeek"),
+                    "messages": [
+                        {"role": "system", "content": BOOKING_EXTRACTION_PROMPT},
+                        {"role": "user", "content": f"请抽取这份订单：\n\n{masked_text}"},
+                    ],
+                    "max_tokens": 1800,
+                },
+                timeout=45,
+            )
+            llm_response.raise_for_status()
+            extracted = parse_llm_json(llm_response.json()["choices"][0]["message"]["content"])
+            kind = str(extracted.get("kind") or "other")
+            if kind not in BOOKING_KINDS:
+                kind = "other"
+            fields = extracted.get("fields") if isinstance(extracted.get("fields"), dict) else {}
+            confidence = extracted.get("confidence") if isinstance(extracted.get("confidence"), dict) else {}
+            warnings = extracted.get("warnings") if isinstance(extracted.get("warnings"), list) else []
+            draft_id = new_id("booking-draft")
+            with connect() as connection:
+                connection.execute(
+                    """INSERT INTO booking_drafts(
+                         id, trip_id, kind, fields_json, confidence_json, ocr_text, warnings_json,
+                         media_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (draft_id, trip_id, kind, json.dumps(fields, ensure_ascii=False),
+                     json.dumps(confidence, ensure_ascii=False), masked_text,
+                     json.dumps([str(item) for item in warnings], ensure_ascii=False), asset_id,
+                     current_user_id(), now_iso()),
+                )
+            return jsonify({
+                "draftId": draft_id, "kind": kind, "fields": fields, "confidence": confidence,
+                "ocrText": masked_text, "warnings": warnings, "mediaId": asset_id,
+            })
+        except (http_requests.RequestException, KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            LOGGER.exception("订单识别失败")
+            # 原图仍作为敏感成员资产保留，便于排障和稍后重试；不会进入公开接口。
+            return error(f"订单识别失败：{exc}", 502)
+
+    @app.post("/api/trips/<trip_id>/bookings")
+    def create_booking(trip_id: str):
+        body = json_body()
+        draft_id = str(body.get("draftId") or "")
+        fields = body.get("fields")
+        if not isinstance(fields, dict):
+            return error("fields 必填")
+        # draftId 可以不给：那是「手填」这条路——电话订的、别人代订的，
+        # 或者 OCR 没抽出来，人直接把字段敲进来。给了就必须是自己的草稿。
+        draft = None
+        if draft_id:
+            with connect() as connection:
+                draft = connection.execute(
+                    "SELECT * FROM booking_drafts WHERE id = ? AND trip_id = ? AND created_by = ?",
+                    (draft_id, trip_id, current_user_id()),
+                ).fetchone()
+            if not draft:
+                return error("订单草稿不存在", 404)
+        kind = str(body.get("kind") or (draft["kind"] if draft else ""))
+        if not kind:
+            return error("手填订单必须指定 kind")
+        if kind not in BOOKING_KINDS:
+            return error("订单类型不合法")
+        title = str(body.get("title") or fields.get("name") or fields.get("flightNo") or fields.get("trainNo") or "未命名订单").strip()
+        start_date = str(fields.get("checkIn") or fields.get("departAt") or fields.get("startDate") or "")[:10] or None
+        end_date = str(fields.get("checkOut") or fields.get("arriveAt") or fields.get("endDate") or "")[:10] or None
+        for label, value in (("开始日期", start_date), ("结束日期", end_date)):
+            if value:
+                try:
+                    parse_iso_date(value, label)
+                except ValueError as exc:
+                    return error(str(exc))
+        if kind == "hotel" and start_date and end_date and parse_iso_date(end_date) <= parse_iso_date(start_date):
+            return error("酒店退房日期必须晚于入住日期")
+        booking_id = new_id("booking")
+        attached_days = []
+        try:
+            with locked_trip_files(trip_id) as directory:
+                days = read_json(directory / "days.json")
+                target_dates = set()
+                if kind == "hotel" and start_date and end_date:
+                    start, end = parse_iso_date(start_date), parse_iso_date(end_date)
+                    target_dates = {(start + timedelta(days=offset)).isoformat() for offset in range((end - start).days)}
+                elif kind == "flight" and start_date:
+                    target_dates = {start_date}
+                for day in days:
+                    if day["date"] not in target_dates:
+                        continue
+                    key = "accommodation" if kind == "hotel" else "transport"
+                    day[key] = {"bookingId": booking_id, "title": title, "kind": kind, "fields": fields}
+                    attached_days.append(day["dayNumber"])
+                if target_dates:
+                    atomic_write_json(directory / "days.json", days)
+            with connect() as connection:
+                connection.execute(
+                    """INSERT INTO bookings(id, trip_id, kind, title, start_date, end_date, fields_json,
+                         media_id, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (booking_id, trip_id, kind, title, start_date, end_date,
+                     json.dumps(fields, ensure_ascii=False), (draft["media_id"] if draft else None), current_user_id(), now_iso()),
+                )
+                nickname, email = editor_identity(connection)
+            summary = f"录入{('酒店' if kind == 'hotel' else '订单')}：{title}"
+            commit, commit_error = git_commit_trip(trip_id, summary, nickname, email)
+            with connect() as connection:
+                record_edit(connection, trip_id, "set_booking", summary, {
+                    "bookingId": booking_id, "kind": kind, "attachedDays": attached_days,
+                    "gitError": commit_error,
+                }, commit)
+            unmatched = []
+            if (kind in {"hotel", "flight"}) and not attached_days:
+                unmatched.append(f"行程里没有 {(start_date or '订单日期')[5:].replace('-', '/')} 这一天，订单已保存但未挂到行程")
+            return jsonify({
+                "id": booking_id, "kind": kind, "title": title, "startDate": start_date,
+                "endDate": end_date, "fields": fields, "attachedDays": attached_days,
+                "warnings": unmatched, "gitCommit": commit, "gitError": commit_error,
+            }), 201
+        except (ValueError, FileNotFoundError) as exc:
+            return error(str(exc), 404 if isinstance(exc, FileNotFoundError) else 400)
+
+    @app.get("/api/trips/<trip_id>/bookings")
+    def list_bookings(trip_id: str):
+        with connect() as connection:
+            rows = connection.execute(
+                """SELECT b.*, m.original_path, m.original_filename
+                   FROM bookings b LEFT JOIN media_assets m ON m.id = b.media_id
+                   WHERE b.trip_id = ? ORDER BY b.start_date, b.created_at DESC""", (trip_id,),
+            ).fetchall()
+        return jsonify({"items": [{
+            "id": row["id"], "kind": row["kind"], "title": row["title"],
+            "startDate": row["start_date"], "endDate": row["end_date"],
+            "fields": json.loads(row["fields_json"]), "createdAt": row["created_at"],
+            "mediaUrl": storage.signed_url(row["original_path"], current_user_id(), row["original_filename"], inline=True)
+            if row["original_path"] else None,
+        } for row in rows]})
+
+    @app.delete("/api/trips/<trip_id>/bookings/<booking_id>")
+    def delete_booking(trip_id: str, booking_id: str):
+        with connect() as connection:
+            booking = connection.execute(
+                "SELECT * FROM bookings WHERE id = ? AND trip_id = ?", (booking_id, trip_id),
+            ).fetchone()
+        if not booking:
+            return error("订单不存在", 404)
+        try:
+            with locked_trip_files(trip_id) as directory:
+                days = read_json(directory / "days.json")
+                changed = 0
+                for day in days:
+                    for key in ("accommodation", "transport"):
+                        value = day.get(key)
+                        if isinstance(value, dict) and value.get("bookingId") == booking_id:
+                            day.pop(key, None)
+                            changed += 1
+                if changed:
+                    atomic_write_json(directory / "days.json", days)
+            with connect() as connection:
+                connection.execute("DELETE FROM bookings WHERE id = ?", (booking_id,))
+                nickname, email = editor_identity(connection)
+            summary = f"删除订单：{booking['title']}"
+            commit, commit_error = git_commit_trip(trip_id, summary, nickname, email)
+            with connect() as connection:
+                record_edit(connection, trip_id, "delete_booking", summary, {
+                    "bookingId": booking_id, "detachedDays": changed, "gitError": commit_error,
+                }, commit)
+            return jsonify({"deleted": booking_id, "detachedDays": changed, "gitCommit": commit, "gitError": commit_error})
+        except FileNotFoundError as exc:
+            return error(str(exc), 404)
+
     @app.get("/api/public/trips")
     def public_trips_index():
         items = read_json(DATA_DIR / "trips.json")
@@ -519,7 +1183,12 @@ def create_app() -> Flask:
         files = {name: trip_dir / f"{name}.json" for name in ("trip", "days", "places", "routes", "budget", "packing", "sources")}
         if not all(path.is_file() for path in files.values()):
             return error("公开行程不存在", 404)
-        return jsonify({name: read_json(path) for name, path in files.items()})
+        payload = {name: read_json(path) for name, path in files.items()}
+        # 即使 owner 公开了逐日日期，订单摘要仍属于新任务明确划出的私密字段。
+        # 用逐项重建而不是修改成员接口返回，避免两种接口在内存里共享可变对象。
+        payload["days"] = [{key: value for key, value in day.items() if key not in {"accommodation", "transport"}}
+                           for day in payload["days"]]
+        return jsonify(payload)
 
     @app.patch("/api/trips/<trip_id>/visibility")
     def update_trip_visibility(trip_id: str):
@@ -590,7 +1259,7 @@ def create_app() -> Flask:
             row = connection.execute(
                 """SELECT m.original_path, m.original_filename, m.mime_type
                    FROM media_assets m
-                   WHERE m.id = ? AND m.status = 'verified' AND m.mime_type != 'text/html'
+                   WHERE m.id = ? AND m.status = 'verified' AND m.mime_type != 'text/html' AND m.sensitive = 0
                      AND (EXISTS (
                        SELECT 1 FROM comment_images ci JOIN comments c ON c.id = ci.comment_id
                        WHERE ci.media_id = m.id AND c.status = 'published'

@@ -304,3 +304,46 @@ CREATE TABLE IF NOT EXISTS posts (
 
 CREATE INDEX IF NOT EXISTS idx_posts_public
   ON posts(status, published_at, created_at);
+
+CREATE TABLE IF NOT EXISTS trip_edits (
+  id TEXT PRIMARY KEY,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  action TEXT NOT NULL CHECK (action IN ('shift_dates', 'update_day', 'add_day', 'delete_day', 'set_booking', 'delete_booking')),
+  summary TEXT NOT NULL,
+  detail_json TEXT,
+  git_commit TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_trip_edits_recent
+  ON trip_edits(trip_id, created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS booking_drafts (
+  id TEXT PRIMARY KEY,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  fields_json TEXT NOT NULL,
+  confidence_json TEXT NOT NULL,
+  ocr_text TEXT NOT NULL,
+  warnings_json TEXT NOT NULL DEFAULT '[]',
+  media_id TEXT NOT NULL REFERENCES media_assets(id) ON DELETE RESTRICT,
+  created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bookings (
+  id TEXT PRIMARY KEY,
+  trip_id TEXT NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('hotel', 'flight', 'train', 'car', 'ticket', 'other')),
+  title TEXT NOT NULL,
+  start_date TEXT,
+  end_date TEXT,
+  fields_json TEXT NOT NULL,
+  media_id TEXT REFERENCES media_assets(id) ON DELETE SET NULL,
+  created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_bookings_trip_dates
+  ON bookings(trip_id, start_date, created_at DESC);

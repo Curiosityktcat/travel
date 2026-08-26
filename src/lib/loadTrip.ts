@@ -42,3 +42,17 @@ export function useTrip(id: string): LoadState<LoadedTrip> {
   }, [id])
   return state
 }
+
+export function usePublicGuide<T>(id: string): LoadState<T> {
+  const [state, setState] = useState<LoadState<T>>({ loading: true })
+  useEffect(() => {
+    const controller = new AbortController()
+    setState({ loading: true })
+    // 公开页走独立白名单接口，不能拿成员 plan 再在浏览器里删除敏感字段。
+    void fetchJson<T>(`/api/public/guide/${encodeURIComponent(id)}`, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setState({ data: value, loading: false })
+    })
+    return () => controller.abort()
+  }, [id])
+  return state
+}

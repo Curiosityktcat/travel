@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { BudgetTable } from '../components/BudgetTable'
 import { OverviewMap } from '../components/OverviewMap'
@@ -7,6 +7,7 @@ import { PlaceCard } from '../components/PlaceCard'
 import { RouteMap } from '../components/RouteMap'
 import { CommentSection } from '../components/CommentSection'
 import type { BudgetItem, PackingData, Place, Route, SourceLink, Trip } from '../types/trip'
+import { usePublicGuide } from '../lib/loadTrip'
 
 interface PublicTrip extends Pick<Trip, 'id' | 'title' | 'countries' | 'cities' | 'travelers' | 'status' | 'summary' | 'routeSummary' | 'roadEstimateKm' | 'overviewStops'> {}
 interface PublicPlace extends Place { city: string }
@@ -14,19 +15,10 @@ interface PublicGuideData { trip: PublicTrip; places: PublicPlace[]; routes: Rou
 
 export function PublicGuide() {
   const { tripId = '' } = useParams()
-  const [data, setData] = useState<PublicGuideData>()
-  const [missing, setMissing] = useState(false)
-  useEffect(() => {
-    const controller = new AbortController()
-    void fetch(`/api/public/guide/${encodeURIComponent(tripId)}`, { signal: controller.signal }).then(async (response) => {
-      if (!response.ok) { setMissing(true); return }
-      setData(await response.json() as PublicGuideData)
-    }).catch(() => { if (!controller.signal.aborted) setMissing(true) })
-    return () => controller.abort()
-  }, [tripId])
+  const { data, loading } = usePublicGuide<PublicGuideData>(tripId)
   const cities = useMemo(() => data ? [...new Set(data.places.map((place) => place.city))] : [], [data])
-  if (missing) return <main className="shell missing-trip"><h1>没有找到这篇公开攻略</h1><Link to="/">返回首页</Link></main>
-  if (!data) return <main className="shell missing-trip"><p>正在加载公开攻略…</p></main>
+  if (loading) return <main className="shell missing-trip"><p>正在加载公开攻略…</p></main>
+  if (!data) return <main className="shell missing-trip"><h1>没有找到这篇公开攻略</h1><Link to="/">返回首页</Link></main>
   const { trip, places, routes, budget, packing, sources, safetyTips } = data
   return <>
     <header className="detail-hero"><div className="shell"><nav className="detail-nav"><Link to="/">← 公开首页</Link><div><a href="#places">景点</a><a href="#routes">路线</a><a href="#budget">预算</a><a href="#packing">物资</a><Link to="/login">成员登录</Link></div></nav><div className="detail-title"><div><p className="eyebrow">{trip.countries.join(' · ')} · 公开攻略</p><h1>{trip.title}</h1><p>{trip.summary}</p></div><aside><small>整体路线</small><strong>{trip.routeSummary}</strong></aside></div></div></header>

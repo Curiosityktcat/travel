@@ -15,6 +15,8 @@ import { PostDetail } from './pages/PostDetail'
 import { JournalDetail } from './pages/JournalDetail'
 import { MyPage } from './pages/MyPage'
 import { Moderation } from './pages/Moderation'
+import { Bookings } from './pages/Bookings'
+import { TripHistory } from './pages/TripHistory'
 
 export default function App() {
   return <BrowserRouter><AuthProvider><Routes>
@@ -30,6 +32,8 @@ export default function App() {
       <Route path="/member-trips" element={<TripsHome />} />
       <Route path="/trip/:tripId" element={<TripDetail />} />
       <Route path="/trip/:tripId/members" element={<Members />} />
+      <Route path="/trip/:tripId/bookings" element={<Bookings />} />
+      <Route path="/trip/:tripId/history" element={<TripHistory />} />
       <Route path="/m" element={<MobileCapture />} />
       <Route path="/m/inbox" element={<MobileCapture />} />
       <Route path="/me" element={<MyPage />} />

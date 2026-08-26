@@ -1,7 +1,7 @@
 """登录与组队验收。"""
 import json, os, sqlite3, subprocess, sys, urllib.request, urllib.error, http.cookiejar
 
-BASE = "http://127.0.0.1:1591"
+BASE = os.environ.get("TRAVEL_API_BASE", "http://127.0.0.1:1592")
 DB = "/home/huangxb/travel/server/travel.db"
 # 真实邮箱不写进版本库，跑验收时用 TEST_OWNER_EMAIL 传入
 OWNER_EMAIL = os.environ.get("TEST_OWNER_EMAIL", "owner@example.invalid")

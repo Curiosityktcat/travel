@@ -54,8 +54,8 @@ export interface Day {
   tips?: string[]
   problems?: string[]
   weather?: string
-  accommodation?: string
-  transport?: string
+  accommodation?: string | Record<string, unknown>
+  transport?: string | Record<string, unknown>
 }
 
 export interface TimeSlot { order: number; time: string; text: string }

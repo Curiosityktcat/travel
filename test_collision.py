@@ -1,7 +1,7 @@
 """相机同名不同内容：两份都要留住，不能覆盖也不能卡死。"""
 import hashlib, http.cookiejar, json, os, sqlite3, sys, urllib.request, urllib.error, uuid
 
-BASE = "http://127.0.0.1:1591"
+BASE = os.environ.get("TRAVEL_API_BASE", "http://127.0.0.1:1592")
 DB = "/home/huangxb/travel/server/travel.db"
 EMAIL, PW = os.environ["TEST_OWNER_EMAIL"], os.environ["TEST_PW"]
 TMP_PW = "CollisionProbe2026!x"
